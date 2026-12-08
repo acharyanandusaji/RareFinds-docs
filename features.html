@@ -1,0 +1,1519 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FEATURES · RareFinds Docs</title>
+  <meta name="description" content="RareFinds Phase 0 engineering documentation: architecture, schema contract, decisions, events, permissions, and providers.">
+  <meta name="color-scheme" content="light dark">
+  <meta property="og:title" content="FEATURES · RareFinds Docs">
+  <meta property="og:description" content="RareFinds Phase 0 engineering documentation.">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="topbar">
+    <button class="menu-button" type="button" aria-expanded="false" aria-controls="sidebar" aria-label="Toggle documentation navigation">
+      <span></span><span></span><span></span>
+    </button>
+    <a class="brand" href="index.html">
+      <span class="brand-mark" aria-hidden="true">RF</span>
+      <span class="brand-name">RareFinds</span>
+      <span class="brand-tag">docs</span>
+    </a>
+    <div class="top-actions">
+      <span class="phase-chip">Phase 0</span>
+      
+    </div>
+  </header>
+
+  <div class="backdrop" hidden></div>
+
+  <div class="shell">
+    <aside class="sidebar" id="sidebar">
+      <nav aria-label="Documentation">
+        <div class="nav-group"><p class="nav-title">Start</p><ul><li><a href="index.html">Overview</a></li>
+          <li><a href="changelog.html">Changelog</a></li></ul></div>
+        <div class="nav-group"><p class="nav-title">Contracts</p><ul><li><a href="architecture.html">Architecture</a></li>
+          <li><a href="features.html" aria-current="page">Features</a></li>
+          <li><a href="decisions.html">Decisions</a></li>
+          <li><a href="events.html">Events</a></li>
+          <li><a href="permissions.html">Permissions</a></li>
+          <li><a href="providers.html">Providers</a></li></ul></div>
+      </nav>
+      <p class="sidebar-note">Read-only engineering docs. No storefront, API, or payments are running.</p>
+    </aside>
+
+    <main id="content">
+      <div class="notice" role="note">
+        <strong>Phase 0 — documentation only.</strong>
+        The platform is not deployed here. GitHub Pages serves static HTML; the storefront, API, Postgres, and workers will run on the VPS described in the architecture.
+      </div>
+      <article class="prose">
+<h1 id="features">FEATURES</h1>
+<p>Living Shopify-parity tracker. Status vocabulary: <strong>Done</strong>, <strong>In progress</strong>,
+<strong>Planned</strong>, <strong>Won't do</strong> (with reason). Updated at the end of every phase.</p>
+<p>Current phase: <strong>0 — Architecture complete, no application code</strong>.
+Everything customer-facing is Planned until its phase is built and tested.</p>
+<hr>
+<h2 id="foundation-and-architecture-phase-0">Foundation and architecture (Phase 0)</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>Status</th>
+<th style="text-align:center">Phase</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Architecture document, module map, event/permission/provider contracts</td>
+<td>Done</td>
+<td style="text-align:center">0</td>
+<td><code>ARCHITECTURE.md</code>, <code>docs/</code></td>
+</tr>
+<tr>
+<td>Complete schema contract with ER diagrams</td>
+<td>Done</td>
+<td style="text-align:center">0</td>
+<td>Tier 1 frozen after review; Tier 2+ directional</td>
+</tr>
+<tr>
+<td>Assumptions and 3 owner decisions</td>
+<td>Done</td>
+<td style="text-align:center">0</td>
+<td><code>docs/DECISIONS.md</code>; defaults applied</td>
+</tr>
+<tr>
+<td>Docker infrastructure (Postgres+pgvector, Redis, MinIO, Mailpit)</td>
+<td>Done</td>
+<td style="text-align:center">0</td>
+<td><code>docker-compose.yml</code>; app services in Phase 1</td>
+</tr>
+<tr>
+<td>Application code, migrations, seed</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Nothing runnable yet, stated honestly</td>
+</tr>
+<tr>
+<td>CI, Husky, lint/typecheck/test pipeline</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Workflow added with the first code</td>
+</tr>
+<tr>
+<td>OpenAPI spec generated and committed</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>From zod DTOs</td>
+</tr>
+<tr>
+<td>Backups and tested restore</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Nightly dump + weekly drill; hardened Phase 6</td>
+</tr>
+</tbody>
+</table></div>
+<hr>
+<h2 id="tier-1-launch-phases-13">Tier 1 — launch (Phases 1–3)</h2>
+<h3 id="catalog">Catalog</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>Status</th>
+<th style="text-align:center">Phase</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Products with draft/active/archived states</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Publish validates HSN, price, images, alt text</td>
+</tr>
+<tr>
+<td>Variants and options (size/color/etc.)</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Integer paise; per-variant SKU, barcode, cost, weight, HSN/GST</td>
+</tr>
+<tr>
+<td>Product images and media library</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Presigned upload, <code>sharp</code> re-encode, AVIF/WebP, alt text</td>
+</tr>
+<tr>
+<td>Categories (taxonomy tree)</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Separate from merchandising collections</td>
+</tr>
+<tr>
+<td>Manual collections</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Ordered product list</td>
+</tr>
+<tr>
+<td>Rule-based collections</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Validated rule DSL (tag, price, category, stock)</td>
+</tr>
+<tr>
+<td>SKUs and barcodes</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Unique partial indexes; barcode can be absent</td>
+</tr>
+<tr>
+<td>Cost price and selling price</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Cost used for margin; never exposed publicly</td>
+</tr>
+<tr>
+<td>Stock display and availability filters</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Availability from inventory projection; no oversell</td>
+</tr>
+<tr>
+<td>Search and filters</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Postgres FTS + trigram; facets in one query</td>
+</tr>
+<tr>
+<td>CSV bulk import/export</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Validated rows, dry-run report, idempotent by SKU</td>
+</tr>
+<tr>
+<td>SEO fields on products/collections</td>
+<td>Planned</td>
+<td style="text-align:center">3</td>
+<td>Title, description, OG image, canonical</td>
+</tr>
+<tr>
+<td>Barcode lookup prefill for add-product</td>
+<td>Planned</td>
+<td style="text-align:center">2</td>
+<td>Provider behind interface; manual fallback</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="inventory-operations-qr-and-pos">Inventory operations, QR, and POS</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>Status</th>
+<th style="text-align:center">Phase</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Append-only inventory ledger</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Who/when/why, before/after, idempotency key; UPDATE/DELETE blocked. Write path in Phase 1; operations UI in Phase 2</td>
+</tr>
+<tr>
+<td>Stock levels per location</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Projection reconciled against the ledger</td>
+</tr>
+<tr>
+<td>Stock reservation and expiry</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Conditional SQL update; no read-then-write; race tests</td>
+</tr>
+<tr>
+<td>Daily ledger reconciliation and drift alert</td>
+<td>Planned</td>
+<td style="text-align:center">2</td>
+<td>Ledger is the source of truth</td>
+</tr>
+<tr>
+<td>QR code per SKU</td>
+<td>Planned</td>
+<td style="text-align:center">2</td>
+<td>Signed token; printable</td>
+</tr>
+<tr>
+<td>QR code per physical item (serialized units)</td>
+<td>Planned</td>
+<td style="text-align:center">2</td>
+<td><code>inventory_units</code>; sold/damaged/lost states</td>
+</tr>
+<tr>
+<td>Configurable label sheets</td>
+<td>Planned</td>
+<td style="text-align:center">2</td>
+<td>38x25mm, 50x25mm, A4 grids; PDF in worker</td>
+</tr>
+<tr>
+<td>Phone scanner PWA</td>
+<td>Planned</td>
+<td style="text-align:center">2</td>
+<td>BarcodeDetector + zxing fallback, torch, manual entry</td>
+</tr>
+<tr>
+<td>Add product by barcode scan</td>
+<td>Planned</td>
+<td style="text-align:center">2</td>
+<td>Provider prefill; manual fallback; only cost/sell/qty required</td>
+</tr>
+<tr>
+<td>Mini POS (cash/UPI/manual)</td>
+<td>Planned</td>
+<td style="text-align:center">2</td>
+<td>Scan to cart, GST invoice, stock deduction, session close</td>
+</tr>
+<tr>
+<td>Stock adjust by scan</td>
+<td>Planned</td>
+<td style="text-align:center">2</td>
+<td>In/out/damaged/lost with reason codes and notes</td>
+</tr>
+<tr>
+<td>Cash session reconciliation</td>
+<td>Planned</td>
+<td style="text-align:center">2</td>
+<td>Expected vs counted, variance, audit</td>
+</tr>
+<tr>
+<td>Multi-location transfers</td>
+<td>Planned</td>
+<td style="text-align:center">4</td>
+<td>Ledger pair with one idempotency key</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="cart-and-checkout">Cart and checkout</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>Status</th>
+<th style="text-align:center">Phase</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Guest checkout</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Default path; no forced account</td>
+</tr>
+<tr>
+<td>Customer accounts</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Email OTP primary, password optional</td>
+</tr>
+<tr>
+<td>Saved addresses and address book</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Address snapshot copied onto orders</td>
+</tr>
+<tr>
+<td>Order notes at checkout</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Printed on packing slip</td>
+</tr>
+<tr>
+<td>Stock reservation with race handling</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Conditional SQL update, 15-min TTL</td>
+</tr>
+<tr>
+<td>Failed/abandoned payment recovery</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Order stays payable; retry link; stock release on expiry</td>
+</tr>
+<tr>
+<td>Shipping rate selection</td>
+<td>Planned</td>
+<td style="text-align:center">2</td>
+<td>One flat rate in Phase 1; zones/weight/price rules in Phase 2</td>
+</tr>
+<tr>
+<td>Discount code entry</td>
+<td>Planned</td>
+<td style="text-align:center">2</td>
+<td>Validated server-side, snapshotted; discounts ship in Phase 2</td>
+</tr>
+<tr>
+<td>COD checkout</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Payment pending until delivery</td>
+</tr>
+<tr>
+<td>Cart merge on login</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Guest cart token merged into customer cart</td>
+</tr>
+<tr>
+<td>Address/pincode serviceability check</td>
+<td>Planned</td>
+<td style="text-align:center">2</td>
+<td>Based on shipping zones/carrier</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="payments">Payments</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>Status</th>
+<th style="text-align:center">Phase</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Razorpay UPI, cards, netbanking, wallets</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Standard Checkout; no card data on server</td>
+</tr>
+<tr>
+<td>Server-side signature verification</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Callback + webhook; raw body, constant-time compare</td>
+</tr>
+<tr>
+<td>Webhook idempotency and out-of-order handling</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Unique provider event id, state-machine guards, fixtures</td>
+</tr>
+<tr>
+<td>Payment capture and failure states</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Amount/currency/order checks</td>
+</tr>
+<tr>
+<td>Full and partial refunds</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Line-based; idempotency keys; credit note</td>
+</tr>
+<tr>
+<td>COD order type and collection</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Captured on delivery; staff attribution</td>
+</tr>
+<tr>
+<td>Payment reconciliation view</td>
+<td>Planned</td>
+<td style="text-align:center">2</td>
+<td>Gateway vs order vs settlement</td>
+</tr>
+<tr>
+<td>UPI QR at POS</td>
+<td>Planned</td>
+<td style="text-align:center">4</td>
+<td>Manual UPI reference in Phase 2; QR later</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="orders-and-fulfilment">Orders and fulfilment</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>Status</th>
+<th style="text-align:center">Phase</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Order lifecycle (placed/paid/packed/shipped/delivered/cancelled/refunded)</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Explicit state machine, guarded transitions</td>
+</tr>
+<tr>
+<td>Order timeline with staff notes</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Append-only <code>order_events</code>; customer/internal visibility</td>
+</tr>
+<tr>
+<td>Fulfilment and packing slips</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Multiple fulfilments per order; location-aware</td>
+</tr>
+<tr>
+<td>Shiprocket/Delhivery integration behind interface</td>
+<td>Planned</td>
+<td style="text-align:center">2</td>
+<td>Stub in Phase 1; live adapter when account exists</td>
+</tr>
+<tr>
+<td>Tracking numbers and customer tracking page</td>
+<td>Planned</td>
+<td style="text-align:center">1/2</td>
+<td>Manual AWB first, carrier updates later</td>
+</tr>
+<tr>
+<td>Cancellation with stock release</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Refund required flag; audit</td>
+</tr>
+<tr>
+<td>Order export CSV</td>
+<td>Planned</td>
+<td style="text-align:center">2</td>
+<td>Permissioned</td>
+</tr>
+<tr>
+<td>Returns/exchanges (RMA)</td>
+<td>Planned</td>
+<td style="text-align:center">4</td>
+<td>See Tier 2</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="customers">Customers</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>Status</th>
+<th style="text-align:center">Phase</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Customer accounts and order history</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Guest order lookup by signed token</td>
+</tr>
+<tr>
+<td>Email OTP login</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Hashed codes, expiry, attempt limits</td>
+</tr>
+<tr>
+<td>Address book</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Default shipping/billing</td>
+</tr>
+<tr>
+<td>Tags and notes</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Admin-side segmentation</td>
+</tr>
+<tr>
+<td>Data export and deletion</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>GDPR-style; anonymize, keep financial records</td>
+</tr>
+<tr>
+<td>Customer segmentation</td>
+<td>Planned</td>
+<td style="text-align:center">4</td>
+<td>Uses tags/order history</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="discounts">Discounts</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>Status</th>
+<th style="text-align:center">Phase</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Discount codes</td>
+<td>Planned</td>
+<td style="text-align:center">2</td>
+<td>Percentage, fixed, free shipping</td>
+</tr>
+<tr>
+<td>Automatic discounts</td>
+<td>Planned</td>
+<td style="text-align:center">2</td>
+<td>No code required; priority rules</td>
+</tr>
+<tr>
+<td>Buy-X-get-Y</td>
+<td>Planned</td>
+<td style="text-align:center">2</td>
+<td>Line-level free units, allocation snapshotted</td>
+</tr>
+<tr>
+<td>Usage limits (total and per customer)</td>
+<td>Planned</td>
+<td style="text-align:center">2</td>
+<td>Transactional enforcement</td>
+</tr>
+<tr>
+<td>Date ranges and minimum order/quantity</td>
+<td>Planned</td>
+<td style="text-align:center">2</td>
+<td>IST display, UTC storage</td>
+</tr>
+<tr>
+<td>Stacking rules</td>
+<td>Planned</td>
+<td style="text-align:center">2</td>
+<td><code>stackable</code> + priority; deterministic</td>
+</tr>
+<tr>
+<td>Gift cards and store credit</td>
+<td>Planned</td>
+<td style="text-align:center">4</td>
+<td>Append-only credit ledger</td>
+</tr>
+<tr>
+<td>Referral/loyalty discounts</td>
+<td>Planned</td>
+<td style="text-align:center">7+</td>
+<td>Tier 3, only if requested</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="tax-and-invoicing">Tax and invoicing</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>Status</th>
+<th style="text-align:center">Phase</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GST engine (inclusive pricing)</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>One tested money/rounding module</td>
+</tr>
+<tr>
+<td>HSN codes and GST rate per variant</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Snapshot on order lines</td>
+</tr>
+<tr>
+<td>CGST/SGST/IGST split by place of supply</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Shipping state vs seller state</td>
+</tr>
+<tr>
+<td>GST invoice PDF per order</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Seller/buyer, HSN table, amount in words, ₹ font</td>
+</tr>
+<tr>
+<td>Credit notes for refunds</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Separate numbering, linked to invoice/refund</td>
+</tr>
+<tr>
+<td>Gap-controlled invoice numbering</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>FY-based, transactional row lock</td>
+</tr>
+<tr>
+<td>GST reports</td>
+<td>Planned</td>
+<td style="text-align:center">2</td>
+<td>Rate-wise and HSN-wise summaries</td>
+</tr>
+<tr>
+<td>E-invoice/IRN</td>
+<td>Planned</td>
+<td style="text-align:center">7+</td>
+<td>Only if turnover crosses the threshold; not assumed</td>
+</tr>
+<tr>
+<td>Global tax engines</td>
+<td>Won't do</td>
+<td style="text-align:center">—</td>
+<td>Out of scope; India GST only</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="shipping">Shipping</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>Status</th>
+<th style="text-align:center">Phase</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Flat shipping rate</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>One default rate; integer paise, applied before tax</td>
+</tr>
+<tr>
+<td>Shipping zones (state/rest of country)</td>
+<td>Planned</td>
+<td style="text-align:center">2</td>
+<td>Non-overlapping priority</td>
+</tr>
+<tr>
+<td>Flat, weight-based, price-based rates</td>
+<td>Planned</td>
+<td style="text-align:center">2</td>
+<td>Integer paise, weight in grams</td>
+</tr>
+<tr>
+<td>Free-shipping thresholds</td>
+<td>Planned</td>
+<td style="text-align:center">2</td>
+<td>Applied before tax</td>
+</tr>
+<tr>
+<td>COD fees</td>
+<td>Planned</td>
+<td style="text-align:center">2</td>
+<td>Per rate/zone</td>
+</tr>
+<tr>
+<td>Carrier adapter interface and stub</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Full flow works with stub</td>
+</tr>
+<tr>
+<td>Live carrier rates/labels/tracking</td>
+<td>Planned</td>
+<td style="text-align:center">2</td>
+<td>After account selection</td>
+</tr>
+<tr>
+<td>Serviceability by pincode</td>
+<td>Planned</td>
+<td style="text-align:center">2</td>
+<td>Carrier or zone data</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="notifications">Notifications</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>Status</th>
+<th style="text-align:center">Phase</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Transactional email provider interface</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Resend production, console dev, SES swappable</td>
+</tr>
+<tr>
+<td>Order confirmation, shipped, delivered, refund, invoice emails</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Editable templates, retries, deliveries logged</td>
+</tr>
+<tr>
+<td>SMS interface</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Console until DLT registration; MSG91 adapter</td>
+</tr>
+<tr>
+<td>WhatsApp interface</td>
+<td>Planned</td>
+<td style="text-align:center">2</td>
+<td>Meta Cloud API; template approval required</td>
+</tr>
+<tr>
+<td>Editable notification templates</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Safe variables, no arbitrary code</td>
+</tr>
+<tr>
+<td>Abandoned-cart email/WhatsApp</td>
+<td>Planned</td>
+<td style="text-align:center">4</td>
+<td>See Tier 2</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="staff-permissions-audit">Staff, permissions, audit</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>Status</th>
+<th style="text-align:center">Phase</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Staff accounts</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Owner account only in Phase 1; staff invites ship with roles in Phase 2</td>
+</tr>
+<tr>
+<td>Roles: owner/manager/staff/read-only/POS</td>
+<td>Planned</td>
+<td style="text-align:center">2</td>
+<td>Granular permission keys</td>
+</tr>
+<tr>
+<td>Permission guard on every admin route</td>
+<td>Planned</td>
+<td style="text-align:center">2</td>
+<td>Deny by default, 403 tests; owner-only routes guarded in Phase 1</td>
+</tr>
+<tr>
+<td>Audit log on every sensitive change</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Append-only, before/after, request id</td>
+</tr>
+<tr>
+<td>Optional admin 2FA (TOTP)</td>
+<td>Planned</td>
+<td style="text-align:center">2</td>
+<td>Enforceable per role in Phase 6</td>
+</tr>
+<tr>
+<td>Admin session management</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Opaque hashed tokens, instant revoke</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="theme-and-event-system">Theme and event system</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>Status</th>
+<th style="text-align:center">Phase</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Theme packs as versioned data, not CSS</td>
+<td>Planned</td>
+<td style="text-align:center">3</td>
+<td>zod-validated JSON; immutable versions</td>
+</tr>
+<tr>
+<td>Design tokens (light/dark, colors, fonts, radius, spacing, shadows)</td>
+<td>Planned</td>
+<td style="text-align:center">3</td>
+<td>CSS custom properties; whitelisted fonts</td>
+</tr>
+<tr>
+<td>Swappable icon set</td>
+<td>Planned</td>
+<td style="text-align:center">3</td>
+<td>Whitelisted registry, no arbitrary SVG uploads</td>
+</tr>
+<tr>
+<td>Theme assets (logo variants, hero, patterns, favicon)</td>
+<td>Planned</td>
+<td style="text-align:center">3</td>
+<td><code>files</code> rows, image-only, re-encoded</td>
+</tr>
+<tr>
+<td>Whitelisted animations with parameters</td>
+<td>Planned</td>
+<td style="text-align:center">3</td>
+<td>Snowfall, confetti, leaves, sparkles, diya glow, marquee, countdown</td>
+</tr>
+<tr>
+<td>Content slots (announcement bar, hero, badges, footer message)</td>
+<td>Planned</td>
+<td style="text-align:center">3</td>
+<td>Text/links only, length-limited</td>
+</tr>
+<tr>
+<td>Draft/preview/published/archived lifecycle with history</td>
+<td>Planned</td>
+<td style="text-align:center">3</td>
+<td>Versions immutable; audit</td>
+</tr>
+<tr>
+<td>Signed, expiring preview link/cookie</td>
+<td>Planned</td>
+<td style="text-align:center">3</td>
+<td>Desktop/mobile iframe; no-store, noindex, never public</td>
+</tr>
+<tr>
+<td>Publish confirmation with change summary</td>
+<td>Planned</td>
+<td style="text-align:center">3</td>
+<td>Explicit acknowledgement; permission-guarded</td>
+</tr>
+<tr>
+<td>Scheduling in IST with calendar and auto-revert</td>
+<td>Planned</td>
+<td style="text-align:center">3</td>
+<td>Start/end, default theme at end</td>
+</tr>
+<tr>
+<td>Overlapping schedule prevention</td>
+<td>Planned</td>
+<td style="text-align:center">3</td>
+<td>Postgres exclusion constraint on time ranges</td>
+</tr>
+<tr>
+<td>One-click rollback</td>
+<td>Planned</td>
+<td style="text-align:center">3</td>
+<td>Copies prior version into a new published version</td>
+</tr>
+<tr>
+<td>Duplicate theme pack or version</td>
+<td>Planned</td>
+<td style="text-align:center">3</td>
+<td>Original untouched</td>
+</tr>
+<tr>
+<td>Seed presets (Default, Christmas, New Year, Diwali, Holi, Eid, Black Friday, Summer Sale)</td>
+<td>Planned</td>
+<td style="text-align:center">3</td>
+<td>Editable and duplicable</td>
+</tr>
+<tr>
+<td>Global kill switch (animations/default theme)</td>
+<td>Planned</td>
+<td style="text-align:center">3</td>
+<td>Instant, audited, owner-only</td>
+</tr>
+<tr>
+<td>Cached published theme with publish revalidation</td>
+<td>Planned</td>
+<td style="text-align:center">3</td>
+<td>Tag-based; preview bypasses cache</td>
+</tr>
+<tr>
+<td>Editor: live preview, color pickers, icon picker, animation sliders, compare view</td>
+<td>Planned</td>
+<td style="text-align:center">3</td>
+<td>Same-origin preview, no admin secrets in iframe</td>
+</tr>
+<tr>
+<td>WCAG AA contrast gate</td>
+<td>Planned</td>
+<td style="text-align:center">3</td>
+<td>Critical pairs block publish; override audited</td>
+</tr>
+<tr>
+<td><code>prefers-reduced-motion</code>, particle caps, lazy animation loading</td>
+<td>Planned</td>
+<td style="text-align:center">3</td>
+<td>Mobile caps; pause when hidden</td>
+</tr>
+<tr>
+<td>Lighthouse mobile &gt;= 90 gate</td>
+<td>Planned</td>
+<td style="text-align:center">3</td>
+<td>Measured on seeded default theme</td>
+</tr>
+<tr>
+<td>No arbitrary user JavaScript/HTML/CSS</td>
+<td>Planned</td>
+<td style="text-align:center">3</td>
+<td>Structural safety, not sanitization-only</td>
+</tr>
+<tr>
+<td>Internal event bus and transactional outbox</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>At-least-once, idempotent consumers, DLQ</td>
+</tr>
+<tr>
+<td>Outgoing webhooks and feeds</td>
+<td>Planned</td>
+<td style="text-align:center">4</td>
+<td>Signed deliveries with retry log</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="seo-and-cms">SEO and CMS</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>Status</th>
+<th style="text-align:center">Phase</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Meta tags and OpenGraph</td>
+<td>Planned</td>
+<td style="text-align:center">3</td>
+<td>Per product/collection/page</td>
+</tr>
+<tr>
+<td>JSON-LD product schema</td>
+<td>Planned</td>
+<td style="text-align:center">3</td>
+<td>Price, availability, rating when real</td>
+</tr>
+<tr>
+<td>sitemap.xml and robots.txt</td>
+<td>Planned</td>
+<td style="text-align:center">3</td>
+<td>Excludes admin, preview, account</td>
+</tr>
+<tr>
+<td>Clean URLs</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Handles/slugs, stable canonical</td>
+</tr>
+<tr>
+<td>301/302 redirect manager</td>
+<td>Planned</td>
+<td style="text-align:center">3</td>
+<td>Loop detection, hit counter</td>
+</tr>
+<tr>
+<td>Policy pages (returns/privacy/terms/shipping)</td>
+<td>Planned</td>
+<td style="text-align:center">3</td>
+<td>Editable HTML, sanitized</td>
+</tr>
+<tr>
+<td>Menus and navigation</td>
+<td>Planned</td>
+<td style="text-align:center">3</td>
+<td>Header/footer/mobile</td>
+</tr>
+<tr>
+<td>Blog</td>
+<td>Planned</td>
+<td style="text-align:center">4</td>
+<td>Tier 2</td>
+</tr>
+<tr>
+<td>Cookie consent and privacy controls</td>
+<td>Planned</td>
+<td style="text-align:center">6</td>
+<td>Compliance pass</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="admin-dashboard">Admin dashboard</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>Status</th>
+<th style="text-align:center">Phase</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Sales, orders, revenue, AOV</td>
+<td>Planned</td>
+<td style="text-align:center">2</td>
+<td>Daily rollups, date filters</td>
+</tr>
+<tr>
+<td>Top products and low stock</td>
+<td>Planned</td>
+<td style="text-align:center">2</td>
+<td>Uses ledger-derived availability</td>
+</tr>
+<tr>
+<td>Profit margin (cost vs selling)</td>
+<td>Planned</td>
+<td style="text-align:center">2</td>
+<td>Labeled &quot;cost before ITC&quot; unless purchase tax recorded</td>
+</tr>
+<tr>
+<td>Date filters and CSV export</td>
+<td>Planned</td>
+<td style="text-align:center">2</td>
+<td>Permissioned</td>
+</tr>
+<tr>
+<td>Conversion funnel and cohorts</td>
+<td>Planned</td>
+<td style="text-align:center">4</td>
+<td>Tier 2 analytics</td>
+</tr>
+<tr>
+<td>Live order queue and alerts</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>New paid orders, failed payments</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="cross-cutting-platform-security-and-operations">Cross-cutting platform, security, and operations</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>Status</th>
+<th style="text-align:center">Phase</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>zod validation at every boundary</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Unknown write fields rejected</td>
+</tr>
+<tr>
+<td>Provider interfaces with mocks</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Payments, shipping, email, messaging, storage, lookup, AI</td>
+</tr>
+<tr>
+<td>Health and readiness endpoints</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>DB/Redis/storage/queue checks</td>
+</tr>
+<tr>
+<td>Structured JSON logs and request IDs</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>PII/secret redaction</td>
+</tr>
+<tr>
+<td>Error tracking hooks (Sentry-compatible)</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>No-op in dev</td>
+</tr>
+<tr>
+<td>Responsive image optimization</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Next/Image + AVIF/WebP; immutable CDN keys</td>
+</tr>
+<tr>
+<td>Branded error and checkout-recovery pages</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>No stack traces in production</td>
+</tr>
+<tr>
+<td>Rate limiting</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Redis-backed, per route class</td>
+</tr>
+<tr>
+<td>CSRF and secure headers/CSP</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Nonce-based CSP; strict admin frame policy</td>
+</tr>
+<tr>
+<td>OpenAPI spec generated and committed</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>From zod DTOs</td>
+</tr>
+<tr>
+<td>CI (lint, typecheck, unit, integration, e2e, migrations)</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Required to merge</td>
+</tr>
+<tr>
+<td>Nightly backups + tested restore</td>
+<td>Planned</td>
+<td style="text-align:center">1/6</td>
+<td>Offsite, encrypted; weekly drill</td>
+</tr>
+<tr>
+<td>OWASP Top 10 review</td>
+<td>Planned</td>
+<td style="text-align:center">6</td>
+<td>Findings fixed or documented</td>
+</tr>
+<tr>
+<td>Load test (20 concurrent checkouts, no oversell)</td>
+<td>Planned</td>
+<td style="text-align:center">6</td>
+<td>k6 against staging</td>
+</tr>
+<tr>
+<td>Deployment guide and production checklist</td>
+<td>Planned</td>
+<td style="text-align:center">6</td>
+<td>VPS first, Vercel port documented</td>
+</tr>
+<tr>
+<td>Cookie consent and privacy controls</td>
+<td>Planned</td>
+<td style="text-align:center">6</td>
+<td>Consent-gated analytics</td>
+</tr>
+<tr>
+<td>Data export/deletion for customers</td>
+<td>Planned</td>
+<td style="text-align:center">1</td>
+<td>Financial records retained/anonymized</td>
+</tr>
+</tbody>
+</table></div>
+<hr>
+<h2 id="tier-2-phase-4">Tier 2 — Phase 4</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>Status</th>
+<th style="text-align:center">Phase</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Abandoned-cart recovery (email/WhatsApp)</td>
+<td>Planned</td>
+<td style="text-align:center">4</td>
+<td>Scheduled steps, cancel on order, opt-out</td>
+</tr>
+<tr>
+<td>Gift cards</td>
+<td>Planned</td>
+<td style="text-align:center">4</td>
+<td>Hashed codes, balance ledger, expiry</td>
+</tr>
+<tr>
+<td>Store credit</td>
+<td>Planned</td>
+<td style="text-align:center">4</td>
+<td>Append-only ledger, refunds can issue credit</td>
+</tr>
+<tr>
+<td>Reviews and ratings</td>
+<td>Planned</td>
+<td style="text-align:center">4</td>
+<td>Moderation, verified purchase, images</td>
+</tr>
+<tr>
+<td>Wishlist</td>
+<td>Planned</td>
+<td style="text-align:center">4</td>
+<td>Account or guest token</td>
+</tr>
+<tr>
+<td>Recommendations</td>
+<td>Planned</td>
+<td style="text-align:center">4</td>
+<td>Co-purchase/related, no AI required</td>
+</tr>
+<tr>
+<td>Recently viewed</td>
+<td>Planned</td>
+<td style="text-align:center">4</td>
+<td>Cookie/local storage + optional account sync</td>
+</tr>
+<tr>
+<td>Analytics: funnel, repeat rate, cohorts, margin by product</td>
+<td>Planned</td>
+<td style="text-align:center">4</td>
+<td>Rollups + live today</td>
+</tr>
+<tr>
+<td>Blog</td>
+<td>Planned</td>
+<td style="text-align:center">4</td>
+<td>Sanitized content, SEO, sitemap</td>
+</tr>
+<tr>
+<td>Multi-location inventory</td>
+<td>Planned</td>
+<td style="text-align:center">4</td>
+<td>Schema ready from Phase 1; UI in Phase 2/4</td>
+</tr>
+<tr>
+<td>Purchase orders and supplier tracking</td>
+<td>Planned</td>
+<td style="text-align:center">4</td>
+<td>Receiving writes ledger; optional ITC field</td>
+</tr>
+<tr>
+<td>Bundles</td>
+<td>Planned</td>
+<td style="text-align:center">4</td>
+<td>Component stock deduction</td>
+</tr>
+<tr>
+<td>Pre-orders</td>
+<td>Planned</td>
+<td style="text-align:center">4</td>
+<td>Explicit payment/stock policy</td>
+</tr>
+<tr>
+<td>Back-in-stock alerts</td>
+<td>Planned</td>
+<td style="text-align:center">4</td>
+<td>Subscriptions + notification job</td>
+</tr>
+<tr>
+<td>Returns/exchanges (RMA)</td>
+<td>Planned</td>
+<td style="text-align:center">4</td>
+<td>Approve, receive, restock, refund, credit note</td>
+</tr>
+<tr>
+<td>Outgoing webhooks</td>
+<td>Planned</td>
+<td style="text-align:center">4</td>
+<td>Signed, retries, delivery log</td>
+</tr>
+<tr>
+<td>Public REST API with API keys</td>
+<td>Planned</td>
+<td style="text-align:center">4</td>
+<td>Scoped keys, separate versioning</td>
+</tr>
+<tr>
+<td>Google Merchant feed</td>
+<td>Planned</td>
+<td style="text-align:center">4</td>
+<td>Validated feed, scheduled generation</td>
+</tr>
+<tr>
+<td>Meta catalog feed</td>
+<td>Planned</td>
+<td style="text-align:center">4</td>
+<td>Same pipeline, different schema</td>
+</tr>
+<tr>
+<td>GA4 and Meta Pixel</td>
+<td>Planned</td>
+<td style="text-align:center">4</td>
+<td>Consent-gated, server events where possible</td>
+</tr>
+</tbody>
+</table></div>
+<hr>
+<h2 id="tier-3-phase-7-only-on-request">Tier 3 — Phase 7+ (only on request)</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>Status</th>
+<th style="text-align:center">Phase</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Multi-currency presentment</td>
+<td>Planned</td>
+<td style="text-align:center">7+</td>
+<td>Schema fields exist; tax remains INR/GST</td>
+</tr>
+<tr>
+<td>Multi-language UI and content</td>
+<td>Planned</td>
+<td style="text-align:center">7+</td>
+<td>Translation table exists; content work is the cost</td>
+</tr>
+<tr>
+<td>Subscriptions</td>
+<td>Planned</td>
+<td style="text-align:center">7+</td>
+<td>Needs payment mandate/recurring design first</td>
+</tr>
+<tr>
+<td>Loyalty and referrals</td>
+<td>Planned</td>
+<td style="text-align:center">7+</td>
+<td>Points ledger, fraud considerations</td>
+</tr>
+<tr>
+<td>Marketplace sync (Amazon/Flipkart)</td>
+<td>Planned</td>
+<td style="text-align:center">7+</td>
+<td>Separate integration surface, rate limits</td>
+</tr>
+<tr>
+<td>Fraud scoring</td>
+<td>Planned</td>
+<td style="text-align:center">7+</td>
+<td>Start with rules (velocity, COD history); no black box</td>
+</tr>
+<tr>
+<td>B2B/wholesale price lists</td>
+<td>Planned</td>
+<td style="text-align:center">7+</td>
+<td>Customer groups, tax invoice differences</td>
+</tr>
+</tbody>
+</table></div>
+<hr>
+<h2 id="explicitly-out-of-scope">Explicitly out of scope</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>Status</th>
+<th>Reason</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Shop Pay equivalent</td>
+<td>Won't do</td>
+<td>No strategic value in India; Razorpay covers UPI/cards</td>
+</tr>
+<tr>
+<td>Global tax engines beyond GST</td>
+<td>Won't do</td>
+<td>India-only business; would add unmaintained complexity</td>
+</tr>
+<tr>
+<td>Storing or processing raw card data (PCI)</td>
+<td>Won't do</td>
+<td>Razorpay Standard Checkout keeps card data off our servers</td>
+</tr>
+<tr>
+<td>Shopify App Store-style ecosystem</td>
+<td>Won't do</td>
+<td>Single-owner platform; modules are internal, not a marketplace</td>
+</tr>
+<tr>
+<td>Multi-vendor marketplace</td>
+<td>Won't do</td>
+<td>Business is own-stock resale; schema is single-seller by design</td>
+</tr>
+<tr>
+<td>Native iOS/Android apps</td>
+<td>Won't do</td>
+<td>PWA covers scanner and storefront; native is duplicate cost</td>
+</tr>
+<tr>
+<td>Crypto payments</td>
+<td>Won't do</td>
+<td>Not requested; regulatory and accounting burden</td>
+</tr>
+<tr>
+<td>Kubernetes/microservices</td>
+<td>Won't do</td>
+<td>One VPS and a modular monolith are simpler and sufficient</td>
+</tr>
+</tbody>
+</table></div>
+<hr>
+<h2 id="known-gaps-at-phase-0">Known gaps at Phase 0</h2>
+<ul>
+<li>No runnable app, migrations, seed, or tests yet. Only documentation and local
+infrastructure exist.</li>
+<li>Barcode lookup provider is not selected; add-by-scan will ship with a stub and
+manual fallback until coverage/cost is verified.</li>
+<li>No shipping carrier account; the stub provider is the Phase 1 path.</li>
+<li>Razorpay live activation is an owner task; sandbox is the development target.</li>
+<li>SMS/WhatsApp require DLT/WhatsApp template approval; email-only launch is the
+fallback.</li>
+<li>E-invoicing/IRN is deliberately not built.</li>
+<li>Tier 3 is intentionally unspecified in detail until Tiers 1–2 are stable.</li>
+</ul>
+
+      </article>
+      <footer class="page-footer">
+        <p>RareFinds · Phase 0 · Generated from the private source repository on 2026-12-08.</p>
+        <p><a href="https://acharyanandusaji.github.io/RareFinds-docs/">Documentation home</a></p>
+      </footer>
+    </main>
+
+    <nav class="page-toc" aria-label="On this page">
+      <p class="toc-title">On this page</p><ul><li class="toc-h2"><a href="#foundation-and-architecture-phase-0">Foundation and architecture (Phase 0)</a></li><li class="toc-h2"><a href="#tier-1-launch-phases-13">Tier 1 — launch (Phases 1–3)</a></li><li class="toc-h3"><a href="#catalog">Catalog</a></li><li class="toc-h3"><a href="#inventory-operations-qr-and-pos">Inventory operations, QR, and POS</a></li><li class="toc-h3"><a href="#cart-and-checkout">Cart and checkout</a></li><li class="toc-h3"><a href="#payments">Payments</a></li><li class="toc-h3"><a href="#orders-and-fulfilment">Orders and fulfilment</a></li><li class="toc-h3"><a href="#customers">Customers</a></li><li class="toc-h3"><a href="#discounts">Discounts</a></li><li class="toc-h3"><a href="#tax-and-invoicing">Tax and invoicing</a></li><li class="toc-h3"><a href="#shipping">Shipping</a></li><li class="toc-h3"><a href="#notifications">Notifications</a></li><li class="toc-h3"><a href="#staff-permissions-audit">Staff, permissions, audit</a></li><li class="toc-h3"><a href="#theme-and-event-system">Theme and event system</a></li><li class="toc-h3"><a href="#seo-and-cms">SEO and CMS</a></li><li class="toc-h3"><a href="#admin-dashboard">Admin dashboard</a></li><li class="toc-h3"><a href="#cross-cutting-platform-security-and-operations">Cross-cutting platform, security, and operations</a></li><li class="toc-h2"><a href="#tier-2-phase-4">Tier 2 — Phase 4</a></li><li class="toc-h2"><a href="#tier-3-phase-7-only-on-request">Tier 3 — Phase 7+ (only on request)</a></li><li class="toc-h2"><a href="#explicitly-out-of-scope">Explicitly out of scope</a></li><li class="toc-h2"><a href="#known-gaps-at-phase-0">Known gaps at Phase 0</a></li></ul>
+    </nav>
+  </div>
+
+  <script src="assets/app.js" defer></script>
+  <script type="module">
+    const dark = window.matchMedia("(prefers-color-scheme: dark)");
+    try {
+      const { default: mermaid } = await import("https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs");
+      mermaid.initialize({
+        startOnLoad: false,
+        securityLevel: "strict",
+        theme: dark.matches ? "dark" : "default",
+        fontFamily: "ui-sans-serif, system-ui, sans-serif",
+      });
+      for (const node of document.querySelectorAll(".mermaid")) {
+        try {
+          await mermaid.run({ nodes: [node] });
+        } catch (error) {
+          node.setAttribute("data-mermaid-error", String(error?.message || error));
+          console.warn("Mermaid diagram failed; source text kept.", error);
+        }
+      }
+    } catch (error) {
+      console.warn("Mermaid failed to load; diagrams remain as source text.", error);
+    }
+  </script>
+</body>
+</html>

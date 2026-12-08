@@ -1,0 +1,1951 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RareFinds — Architecture · RareFinds Docs</title>
+  <meta name="description" content="RareFinds Phase 0 engineering documentation: architecture, schema contract, decisions, events, permissions, and providers.">
+  <meta name="color-scheme" content="light dark">
+  <meta property="og:title" content="RareFinds — Architecture · RareFinds Docs">
+  <meta property="og:description" content="RareFinds Phase 0 engineering documentation.">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="topbar">
+    <button class="menu-button" type="button" aria-expanded="false" aria-controls="sidebar" aria-label="Toggle documentation navigation">
+      <span></span><span></span><span></span>
+    </button>
+    <a class="brand" href="index.html">
+      <span class="brand-mark" aria-hidden="true">RF</span>
+      <span class="brand-name">RareFinds</span>
+      <span class="brand-tag">docs</span>
+    </a>
+    <div class="top-actions">
+      <span class="phase-chip">Phase 0</span>
+      
+    </div>
+  </header>
+
+  <div class="backdrop" hidden></div>
+
+  <div class="shell">
+    <aside class="sidebar" id="sidebar">
+      <nav aria-label="Documentation">
+        <div class="nav-group"><p class="nav-title">Start</p><ul><li><a href="index.html">Overview</a></li>
+          <li><a href="changelog.html">Changelog</a></li></ul></div>
+        <div class="nav-group"><p class="nav-title">Contracts</p><ul><li><a href="architecture.html" aria-current="page">Architecture</a></li>
+          <li><a href="features.html">Features</a></li>
+          <li><a href="decisions.html">Decisions</a></li>
+          <li><a href="events.html">Events</a></li>
+          <li><a href="permissions.html">Permissions</a></li>
+          <li><a href="providers.html">Providers</a></li></ul></div>
+      </nav>
+      <p class="sidebar-note">Read-only engineering docs. No storefront, API, or payments are running.</p>
+    </aside>
+
+    <main id="content">
+      <div class="notice" role="note">
+        <strong>Phase 0 — documentation only.</strong>
+        The platform is not deployed here. GitHub Pages serves static HTML; the storefront, API, Postgres, and workers will run on the VPS described in the architecture.
+      </div>
+      <article class="prose">
+<h1 id="rarefinds-architecture">RareFinds — Architecture</h1>
+<p>Status: <strong>Phase 0 (architecture only)</strong>. No application code exists yet. This
+document is the contract to review before Phase 1. Assumptions and the three
+owner decisions are in <a href="decisions.html">docs/DECISIONS.md</a>; event, permission,
+and provider contracts are in <a href="events.html">docs/EVENTS.md</a>,
+<a href="permissions.html">docs/PERMISSIONS.md</a>, and
+<a href="providers.html">docs/PROVIDERS.md</a>.</p>
+<p>Target: a Shopify-class, single-seller, India-first commerce platform that one
+person can own, run on one VPS, and extend without vendor lock-in.</p>
+<hr>
+<h2 id="1-stack">1. Stack</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Layer</th>
+<th>Choice</th>
+<th>Why / constraints</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Storefront + admin</td>
+<td>Next.js (App Router), TypeScript strict, Tailwind</td>
+<td>SSR/ISR for SEO; one app with <code>/admin</code> route group; admin is code-split and <code>noindex</code></td>
+</tr>
+<tr>
+<td>API</td>
+<td>NestJS on Fastify, REST <code>/api/v1</code></td>
+<td>Transaction control, guards, DI, queues, OpenAPI; long-running process suits VPS</td>
+</tr>
+<tr>
+<td>Worker</td>
+<td>Node process + BullMQ</td>
+<td>Emails, PDFs, image processing, feeds, AI, webhooks, scheduled theme switches</td>
+</tr>
+<tr>
+<td>DB</td>
+<td>PostgreSQL 16 + <code>pgvector</code>, <code>pg_trgm</code></td>
+<td>Relational commerce core, FTS, vector search, exclusion constraints</td>
+</tr>
+<tr>
+<td>ORM</td>
+<td>Drizzle + SQL migrations</td>
+<td>Postgres-specific constraints/triggers/indexes stay visible; no engine binary; see D1</td>
+</tr>
+<tr>
+<td>Cache/queue</td>
+<td>Redis 7 + BullMQ</td>
+<td>Sessions/rate limits/cache + jobs with retries and backoff</td>
+</tr>
+<tr>
+<td>Storage</td>
+<td>S3 API (<code>@aws-sdk/client-s3</code>): MinIO local, R2 prod</td>
+<td>Presigned uploads, private invoice PDFs, CDN for public media</td>
+</tr>
+<tr>
+<td>Payments</td>
+<td>Razorpay Standard Checkout (custom adapter)</td>
+<td>UPI/cards/netbanking; no card data on our servers; no official v2 plugin exists</td>
+</tr>
+<tr>
+<td>Email</td>
+<td><code>EmailProvider</code>: Resend prod, console dev</td>
+<td>Simple deliverability; swappable to SES</td>
+</tr>
+<tr>
+<td>SMS/WhatsApp</td>
+<td><code>MessagingProvider</code>: MSG91 / Meta Cloud API, console dev</td>
+<td>India DLT/WhatsApp templates; disabled until registration exists</td>
+</tr>
+<tr>
+<td>PDF</td>
+<td><code>@react-pdf/renderer</code>, <code>qrcode</code>, <code>bwip-js</code></td>
+<td>No Chromium on a small VPS; embedded Noto Sans for ₹</td>
+</tr>
+<tr>
+<td>Images</td>
+<td><code>sharp</code> in worker; Next/Image responsive sizes</td>
+<td>Resize/AVIF/WebP, strip EXIF, re-encode untrusted uploads</td>
+</tr>
+<tr>
+<td>Validation</td>
+<td>zod at every boundary; OpenAPI generated</td>
+<td>Runtime + types from one schema</td>
+</tr>
+<tr>
+<td>Tests</td>
+<td>Vitest, Testcontainers/compose services, Playwright</td>
+<td>Unit for money/tax/stock; integration for webhooks; e2e checkout/theme</td>
+</tr>
+<tr>
+<td>Tooling</td>
+<td>pnpm workspaces, Turborepo, ESLint, Prettier, Husky, GitHub Actions</td>
+<td>One repo, cached tasks</td>
+</tr>
+</tbody>
+</table></div>
+<p>Runtime target: Node.js 22 LTS in Docker (local Node may be newer; production is
+pinned). All timestamps <code>timestamptz</code>; application timezone Asia/Kolkata; INR.</p>
+<hr>
+<h2 id="2-system-shape">2. System shape</h2>
+<div class="mermaid">flowchart LR
+  subgraph Client
+    B[Browser / PWA scanner]
+    A[Admin browser]
+  end
+
+  subgraph Edge
+    C[Caddy: TLS, compression, security headers]
+  end
+
+  subgraph App
+    W[Next.js web&lt;br/&gt;storefront + /admin]
+    API[NestJS API&lt;br/&gt;/api/v1]
+    WK[Worker&lt;br/&gt;BullMQ consumers]
+  end
+
+  subgraph State
+    PG[(PostgreSQL 16&lt;br/&gt;pgvector + pg_trgm)]
+    RD[(Redis 7)]
+    S3[(MinIO / R2)]
+  end
+
+  subgraph External
+    RZ[Razorpay]
+    EM[Email provider]
+    MSG[SMS / WhatsApp]
+    SH[Shipping carrier]
+    AI[AI provider]
+    BK[Barcode lookup]
+  end
+
+  B --&gt; C --&gt; W
+  A --&gt; C
+  W --&gt;|SSR fetch + signed revalidate| API
+  W --&gt;|presigned upload| S3
+  API --&gt; PG
+  API --&gt; RD
+  API --&gt;|enqueue| RD
+  WK --&gt;|consume| RD
+  WK --&gt; PG
+  WK --&gt; S3
+  API --&gt;|create order / verify| RZ
+  RZ --&gt;|webhook| API
+  WK --&gt; EM
+  WK --&gt; MSG
+  WK --&gt; SH
+  WK --&gt; AI
+  API --&gt; BK
+  SH --&gt;|webhook| API
+</div>
+<p>Key properties:</p>
+<ul>
+<li><strong>Modular monolith.</strong> One API deployable, internally split into modules with
+explicit boundaries. No network hop between modules; communication is through
+the event bus or a module's public service interface.</li>
+<li><strong>One source of truth.</strong> Postgres. Redis holds only cache, sessions, rate
+limits, and queue state; losing Redis loses no business data.</li>
+<li><strong>Stateless app containers.</strong> Uploads go to object storage; no local disk
+assumptions. This keeps the Vercel/container-host escape hatch open.</li>
+<li><strong>Two write paths.</strong> Storefront/admin HTTP and background jobs both call the
+same domain services; jobs are thin and idempotent.</li>
+</ul>
+<hr>
+<h2 id="3-module-map">3. Module map</h2>
+<p>Each module owns its tables, routes, admin pages, permissions, events, and tests.
+A module manifest declares its feature flag, permissions, admin navigation, and
+subscribed events. Removing a module must not require editing another module.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Module</th>
+<th>Owns</th>
+<th style="text-align:center">Phase</th>
+<th>Key permissions</th>
+<th>Publishes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>platform</code></td>
+<td>settings, sequences, files, audit, outbox, idempotency, health, jobs</td>
+<td style="text-align:center">1</td>
+<td><code>settings:*</code>, <code>audit:read</code>, <code>job:*</code>, <code>backup:run</code></td>
+<td><code>job.failed</code>, <code>backup.*</code></td>
+</tr>
+<tr>
+<td><code>identity</code></td>
+<td>staff, roles, permissions, sessions, 2FA, customer OTP</td>
+<td style="text-align:center">1/2</td>
+<td><code>staff:*</code>, <code>role:*</code></td>
+<td>security audit only</td>
+</tr>
+<tr>
+<td><code>catalog</code></td>
+<td>products, variants, options, categories, collections, media, CSV</td>
+<td style="text-align:center">1</td>
+<td><code>product:*</code>, <code>collection:*</code>, <code>category:*</code>, <code>media:*</code>, <code>catalog:*</code></td>
+<td><code>catalog.*</code></td>
+</tr>
+<tr>
+<td><code>inventory</code></td>
+<td>locations, levels, ledger, units, reservations, reconciliation</td>
+<td style="text-align:center">1/2</td>
+<td><code>inventory:*</code>, <code>location:*</code>, <code>unit:*</code>, <code>label:print</code></td>
+<td><code>inventory.*</code></td>
+</tr>
+<tr>
+<td><code>pricing</code></td>
+<td>money, GST engine, discount engine, shipping rate engine (pure)</td>
+<td style="text-align:center">1/2</td>
+<td>none (internal)</td>
+<td>none (called in transaction)</td>
+</tr>
+<tr>
+<td><code>customers</code></td>
+<td>accounts, addresses, tags, notes, GDPR export/delete</td>
+<td style="text-align:center">1</td>
+<td><code>customer:*</code></td>
+<td><code>customer.*</code></td>
+</tr>
+<tr>
+<td><code>cart</code></td>
+<td>carts, line items, applied discounts, abandonment</td>
+<td style="text-align:center">1/4</td>
+<td>none public</td>
+<td><code>cart.*</code></td>
+</tr>
+<tr>
+<td><code>checkout</code></td>
+<td>checkout orchestration, reservations, order draft</td>
+<td style="text-align:center">1</td>
+<td>none public</td>
+<td><code>checkout.*</code></td>
+</tr>
+<tr>
+<td><code>orders</code></td>
+<td>order lifecycle, timeline, notes, cancellation</td>
+<td style="text-align:center">1</td>
+<td><code>order:*</code></td>
+<td><code>order.*</code></td>
+</tr>
+<tr>
+<td><code>payments</code></td>
+<td>Razorpay, COD, webhooks, refunds, reconciliation</td>
+<td style="text-align:center">1</td>
+<td><code>payment:*</code>, <code>order:refund</code></td>
+<td><code>payment.*</code></td>
+</tr>
+<tr>
+<td><code>fulfillment</code></td>
+<td>packing, shipments, tracking, carrier adapter</td>
+<td style="text-align:center">1/2</td>
+<td><code>order:fulfill</code>, <code>shipment:create</code>, <code>shipping:*</code></td>
+<td><code>shipping.*</code></td>
+</tr>
+<tr>
+<td><code>invoicing</code></td>
+<td>GST invoices, credit notes, numbering, PDF</td>
+<td style="text-align:center">1</td>
+<td><code>invoice:*</code>, <code>credit_note:issue</code>, <code>tax:*</code></td>
+<td><code>invoice.*</code>, <code>credit_note.*</code></td>
+</tr>
+<tr>
+<td><code>notifications</code></td>
+<td>templates, email/SMS/WhatsApp deliveries</td>
+<td style="text-align:center">1</td>
+<td>none admin (templates edited via settings UI + <code>settings:manage</code>)</td>
+<td>delivery audit</td>
+</tr>
+<tr>
+<td><code>discounts</code></td>
+<td>codes, automatic discounts, stacking, redemptions</td>
+<td style="text-align:center">2</td>
+<td><code>discount:*</code></td>
+<td><code>discount.*</code></td>
+</tr>
+<tr>
+<td><code>shipping</code></td>
+<td>zones, rates, free-shipping thresholds</td>
+<td style="text-align:center">1/2</td>
+<td><code>shipping:*</code></td>
+<td>none</td>
+</tr>
+<tr>
+<td><code>content</code></td>
+<td>pages/policies, redirects, menus, blog</td>
+<td style="text-align:center">3/4</td>
+<td><code>page:*</code>, <code>redirect:manage</code>, <code>menu:manage</code>, <code>blog:manage</code></td>
+<td><code>content.*</code></td>
+</tr>
+<tr>
+<td><code>themes</code></td>
+<td>theme packs, versions, preview, publish, schedule, kill switch</td>
+<td style="text-align:center">3</td>
+<td><code>theme:*</code></td>
+<td><code>theme.*</code></td>
+</tr>
+<tr>
+<td><code>search</code></td>
+<td>FTS, trigram, embeddings index, filters</td>
+<td style="text-align:center">1/5</td>
+<td>none public</td>
+<td>index metrics</td>
+</tr>
+<tr>
+<td><code>analytics</code></td>
+<td>dashboard, rollups, exports, funnel</td>
+<td style="text-align:center">2</td>
+<td><code>report:*</code></td>
+<td>none</td>
+</tr>
+<tr>
+<td><code>reviews</code></td>
+<td>reviews, moderation, ratings</td>
+<td style="text-align:center">4</td>
+<td><code>review:*</code></td>
+<td><code>review.*</code></td>
+</tr>
+<tr>
+<td><code>wishlist</code></td>
+<td>wishlists, recently viewed</td>
+<td style="text-align:center">4</td>
+<td>none public</td>
+<td>none</td>
+</tr>
+<tr>
+<td><code>returns</code></td>
+<td>RMA, restock, refunds linkage</td>
+<td style="text-align:center">4</td>
+<td><code>return:*</code>, <code>order:refund</code></td>
+<td><code>returns.*</code></td>
+</tr>
+<tr>
+<td><code>purchasing</code></td>
+<td>suppliers, purchase orders, receiving</td>
+<td style="text-align:center">4</td>
+<td><code>inventory:adjust</code>, <code>location:manage</code></td>
+<td><code>purchase_order.*</code></td>
+</tr>
+<tr>
+<td><code>giftcards</code></td>
+<td>gift cards, store credit ledger</td>
+<td style="text-align:center">4</td>
+<td><code>discount:manage</code>, <code>customer:update</code></td>
+<td><code>gift_card.*</code>, <code>store_credit.*</code></td>
+</tr>
+<tr>
+<td><code>pos</code></td>
+<td>sessions, scan-to-sell, cash reconciliation</td>
+<td style="text-align:center">2</td>
+<td><code>pos:*</code>, <code>order:create</code></td>
+<td><code>pos.*</code></td>
+</tr>
+<tr>
+<td><code>ai</code></td>
+<td>listing drafts, semantic search jobs, insights, chat</td>
+<td style="text-align:center">5</td>
+<td><code>ai:*</code></td>
+<td><code>ai.*</code></td>
+</tr>
+<tr>
+<td><code>integrations</code></td>
+<td>outgoing webhooks, feeds, public API keys</td>
+<td style="text-align:center">4</td>
+<td><code>webhook:manage</code>, <code>apikey:manage</code></td>
+<td><code>webhook.*</code>, <code>feed.*</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>Module dependency rule: a module may import <code>packages/domain</code>, <code>packages/db</code>,
+<code>packages/providers</code>, and another module's <strong>public service interface</strong>, but never
+its repositories or tables. Cross-module reactions use events. The only allowed
+synchronous orchestration is inside checkout/order creation, where consistency
+requires one transaction; that orchestration lives in <code>checkout</code>, not inside the
+modules.</p>
+<hr>
+<h2 id="4-repository-layout">4. Repository layout</h2>
+<pre><code class="language-text">rarefinds/
+  apps/
+    web/                      Next.js storefront + /admin
+      src/app/(storefront)/   product, collection, cart, checkout, account, pages
+      src/app/(admin)/admin/  dashboard, products, orders, themes, pos, settings
+      src/app/api/revalidate/ signed internal ISR revalidation
+      src/features/&lt;module&gt;/  module UI (server components + client islands)
+      src/lib/                api client, theme renderer, analytics
+    api/                      NestJS on Fastify
+      src/modules/&lt;module&gt;/
+        domain/               entities, invariants, state machines
+        application/          use cases; transaction boundaries
+        infrastructure/       repositories (Drizzle), adapters
+        http/                 controllers, zod DTOs, guards
+        events/               subscribers + publishers
+        permissions.ts
+        module.manifest.ts
+      src/common/             filters, interceptors, audit, idempotency, pagination
+      src/main.ts
+    worker/                   BullMQ processors, schedulers, health
+      src/jobs/&lt;job&gt;.ts
+      src/schedulers/
+  packages/
+    db/                       Drizzle schema, SQL migrations, seed, ER source
+    domain/                   money, tax, discounts, inventory, order state (pure)
+    contracts/                zod schemas, OpenAPI, shared API types
+    providers/                interfaces + vendor adapters + mocks
+    ui/                       design system (storefront + admin primitives)
+    config/                   tsconfig, eslint, prettier, tailwind preset
+  docs/                       ARCHITECTURE, EVENTS, PERMISSIONS, PROVIDERS, DECISIONS, api/
+  docker/                     web/api/worker Dockerfiles, Caddyfile
+  scripts/                    check-docs, backup, restore, seed helpers
+  .github/workflows/ci.yml
+  docker-compose.yml          dev infrastructure (Phase 0) then full stack
+  docker-compose.prod.yml
+  .env.example
+  FEATURES.md
+  CHANGELOG.md
+  README.md
+</code></pre>
+<p><code>packages/domain</code> is intentionally framework-free so the pricing, tax, discount,
+and inventory rules can be unit-tested without DB or Nest. Phase 1's coverage
+target is &gt;= 90% on that package.</p>
+<hr>
+<h2 id="5-cross-cutting-rules">5. Cross-cutting rules</h2>
+<h3 id="51-money">5.1 Money</h3>
+<ul>
+<li>Every money column is <code>bigint</code> <strong>minor units</strong> (<code>*_minor</code>), never integer
+rupees, never float. For INR, 1 rupee = 100 paise.</li>
+<li>Every monetary aggregate (cart, order, payment, refund, invoice, discount,
+shipping rate) carries <code>currency char(3)</code>; line items inherit their parent's
+currency. Orders also carry <code>presentment_currency</code> and <code>exchange_rate numeric(18,8)</code> (default 1) so that multi-currency can ship later without
+rewriting totals.</li>
+<li>Rates are integer basis points (<code>*_bp</code>): 1800 = 18.00%.</li>
+<li>TypeScript uses <code>bigint</code> in the domain and at the DB boundary; JSON APIs expose
+money as <strong>strings</strong> to avoid JavaScript precision loss. Formatting happens
+once, in the UI, with <code>Intl.NumberFormat('en-IN', { currency: 'INR' })</code>.</li>
+<li>No arithmetic on money outside <code>packages/domain/money</code>. Lint rule bans <code>number</code>
+in money function signatures.</li>
+</ul>
+<h3 id="52-rounding">5.2 Rounding</h3>
+<p>One module, fully tested:</p>
+<ol>
+<li>Inclusive line price: <code>taxable = round_half_up(gross * 10000 / (10000 + rate_bp))</code>,
+<code>tax = gross - taxable</code>. This guarantees <code>taxable + tax = gross</code> exactly.</li>
+<li>Tax split: intra-state <code>cgst = round_half_up(tax / 2)</code>, <code>sgst = tax - cgst</code>;
+inter-state <code>igst = tax</code>. The split always re-adds to the total tax.</li>
+<li>All rounding is half-up (commercial rounding), applied once per line and per
+tax component. No iterative re-rounding.</li>
+<li>Invoice grand total is rounded to the nearest rupee; the difference is stored
+as <code>round_off_minor</code> and printed on the invoice. Order totals keep paise;
+invoices explicitly show the round-off line.</li>
+<li>Discounts are allocated before tax (see 5.4). Shipping tax uses the shipping
+rate's GST rate, default 18% unless configured otherwise.</li>
+</ol>
+<h3 id="53-gst-engine">5.3 GST engine</h3>
+<ul>
+<li>Seller profile (legal name, GSTIN, address, state code) lives in <code>settings</code> and
+is snapshotted onto each invoice.</li>
+<li>Place of supply = shipping address state code. If seller state == place of
+supply: CGST + SGST; else IGST. Buyer GSTIN is optional and printed when given.</li>
+<li>HSN code and GST rate live on the <strong>variant</strong>; both are snapshotted onto order
+line items and tax lines at checkout. Historical orders never read current
+product tax data.</li>
+<li>Allowed GST rates: 0, 5, 12, 18, 28 percent (0/500/1200/1800/2800 bp). Cess is
+supported as a separate component but unused at launch.</li>
+<li>Publishing a taxable product requires an HSN code and a rate; the validator
+blocks publish otherwise. Non-taxable items use 0%.</li>
+<li>Invoice numbering: <code>INV/&lt;FY&gt;/&lt;000001&gt;</code>, fiscal year Apr–Mar, allocated inside
+the invoice transaction via a row lock on <code>document_sequences</code>. Credit notes
+use a separate <code>CN/&lt;FY&gt;/&lt;000001&gt;</code> sequence.</li>
+<li>Invoice content: seller and buyer blocks, invoice number/date, order number,
+place of supply, HSN-wise lines, quantity, taxable value, CGST/SGST/IGST, cess,
+discount, shipping, round-off, grand total, amount in words, &quot;tax payable on
+reverse charge: No&quot;, signature block. PDF is generated in the worker, stored in
+private object storage, and hashed (<code>pdf_sha256</code>) for tamper evidence.</li>
+<li>Invoice timing: prepaid on payment capture; COD on dispatch. Refunds always
+produce a credit note linked to the invoice and refund.</li>
+<li>Shipping is a taxable service line on the invoice (SAC, default 18% GST,
+configurable): it appears in <code>invoice_line_items</code> with <code>line_type = shipping</code>
+and in <code>order_tax_lines</code>, never as an untaxed add-on.</li>
+<li>COD refunds are recorded as manual payouts with a UTR/reference and actor; they
+are not sent through the prepaid gateway refund API.</li>
+<li>E-invoicing/IRN is reserved as a nullable field but <strong>not implemented</strong>; it is
+required only above the government threshold (see open questions).</li>
+<li>Tax reports are derived from <code>order_tax_lines</code> and <code>invoice_line_items</code>, not
+recomputed from current rates.</li>
+</ul>
+<h3 id="54-discounts-and-pricing-pipeline">5.4 Discounts and pricing pipeline</h3>
+<p>Order of calculation, deterministic and stored on the order:</p>
+<ol>
+<li>Line-level price (variant price or POS override, validated by permission).</li>
+<li>Line-level discounts (BXGY free units, product/collection percentage or fixed).</li>
+<li>Order-level discount allocation across lines proportional to line subtotal
+using the largest-remainder method; an order discount never exceeds the
+discountable subtotal.</li>
+<li>Shipping discount (free shipping) applied to the shipping amount.</li>
+<li>Tax computed on the discounted line amounts (5.2), shipping tax separately.</li>
+<li>Round-off on the invoice only.</li>
+</ol>
+<p>Stacking: each discount has <code>stackable</code> and <code>priority</code>. Non-stackable discounts
+are exclusive with any other discount at the same or lower priority. At most one
+entered code applies per order at launch; automatic discounts apply if stackable
+with the chosen code. Usage limits are enforced with row locks plus unique
+redemption rows, never by a cached counter alone. All allocations are snapshotted
+so re-running pricing never changes a placed order.</p>
+<h3 id="55-inventory-ledger">5.5 Inventory ledger</h3>
+<ul>
+<li><code>inventory_ledger</code> is append-only: a trigger blocks UPDATE and DELETE, and the
+API role has no TRUNCATE. Every row has <code>delta</code>, <code>before_qty</code>, <code>after_qty</code>,
+reason, actor, reference, and an <code>idempotency_key</code>.</li>
+<li><code>inventory_levels.on_hand</code> is a <strong>projection</strong> updated in the same transaction
+as the ledger insert. A daily reconciliation job recomputes each level from the
+ledger; any drift writes <code>inventory.reconciled</code> and alerts. The ledger wins.</li>
+<li>Available to sell = <code>on_hand - reserved - safety_stock</code> (safety stock defaults 0).</li>
+<li>Checkout reserves stock with a single conditional statement:
+<code>UPDATE inventory_levels SET reserved = reserved + $q, version = version + 1  WHERE variant_id = $v AND location_id = $l AND on_hand - reserved - safety_stock &gt;= $q</code>.
+Zero rows means sold out; the checkout returns a line-level error and the UI
+recovers. This is the race-condition guard; no read-then-write in application
+code.</li>
+<li>Reservations expire after 15 minutes (configurable). Expiry releases the
+reservation and cancels the unpaid order.</li>
+<li>Prepaid: payment capture commits the reservation: ledger <code>-qty</code> with reason
+<code>sale</code>, <code>on_hand -= qty</code>, <code>reserved -= qty</code>.</li>
+<li>COD: the reservation is committed when the order is placed/confirmed, because
+stock is owed to the customer immediately; <code>payments.status</code> stays <code>pending</code>
+until cash is collected on delivery. Cancellation/RTO reverses it with a return
+ledger row, never by editing history.</li>
+<li>Per-item tracking is a second mode: <code>inventory_units</code> rows carry a unique QR
+token and status. For serialized variants, the sum of in-stock units must equal
+<code>on_hand</code>; reconciliation checks both. Non-serialized variants use quantity only.</li>
+<li>Reason codes: <code>purchase_receipt</code>, <code>sale</code>, <code>pos_sale</code>, <code>return_restock</code>,
+<code>damage</code>, <code>loss</code>, <code>theft</code>, <code>correction</code>, <code>transfer_in</code>, <code>transfer_out</code>, <code>sample</code>,
+<code>preorder_hold</code>. Damage/loss/correction require a note.</li>
+</ul>
+<h3 id="56-event-bus-and-outbox">5.6 Event bus and outbox</h3>
+<p>See <a href="events.html">docs/EVENTS.md</a>. Summary:</p>
+<ul>
+<li>A domain transaction writes state + an <code>outbox_events</code> row atomically.</li>
+<li>Dispatcher claims rows with <code>FOR UPDATE SKIP LOCKED</code>, enqueues BullMQ jobs by
+event name, marks dispatched. Retries with exponential backoff, DLQ after 8.</li>
+<li>Consumers are idempotent (dedupe by event id) and never rely on ordering.</li>
+<li>Outgoing webhooks and emails are subscribers, not inline calls. Payment webhooks
+are acknowledged only after the raw event is persisted; processing is queued.</li>
+</ul>
+<h3 id="57-idempotency">5.7 Idempotency</h3>
+<ul>
+<li><code>idempotency_keys</code> stores <code>(scope, key)</code> unique with a request hash, status, and
+stored response. Used on checkout submit, payment capture, refunds, POS sale
+submit, stock adjustment, and theme publish.</li>
+<li>Same key + same hash returns the stored response; same key + different hash is
+a 409. In-flight keys return 409 with <code>retry_after</code>.</li>
+<li>Provider webhooks dedupe on <code>(provider, provider_event_id)</code>; internal events
+dedupe on <code>event.id</code>.</li>
+</ul>
+<h3 id="58-auth-sessions-rbac">5.8 Auth, sessions, RBAC</h3>
+<ul>
+<li>Passwords: argon2id (m=19456 KiB, t=2, p=1 baseline; tuned on the VPS), never
+logged. Customer passwords optional; email OTP is the default.</li>
+<li>OTP: 6 digits, stored as HMAC-SHA256 with a server pepper, 10-minute expiry,
+5 attempts, single use, per-identifier and per-IP rate limits.</li>
+<li>Sessions: 256-bit random opaque token, only SHA-256 hash stored. Cookies
+<code>__Host-rf_session</code> (storefront) and <code>__Host-rf_admin</code> (admin), <code>HttpOnly</code>,
+<code>Secure</code>, <code>SameSite=Lax</code>, path <code>/</code>. Revocation is immediate by row update.</li>
+<li>Admin 2FA: TOTP, secret encrypted with <code>ENCRYPTION_KEY</code>; recovery codes stored
+hashed. Optional from Phase 2, enforceable per role in Phase 6.</li>
+<li>RBAC: permission keys declared per module, seeded per role, checked by a guard.
+Owner is superadmin. See <a href="permissions.html">docs/PERMISSIONS.md</a>.</li>
+<li>CSRF: <code>SameSite=Lax</code> plus strict <code>Origin</code>/<code>Referer</code> validation on all non-GET
+requests; admin mutations additionally require a double-submit CSRF header.
+Webhooks are exempt because they are signature-verified and use raw bodies.</li>
+<li>Rate limits: Redis-backed, per IP + identifier + route class (auth, checkout,
+webhook, AI, search). Fail closed on Redis outage for auth, fail open with
+logging for read-only search.</li>
+</ul>
+<h3 id="59-security-baseline-detailed-in-phase-6">5.9 Security baseline (detailed in Phase 6)</h3>
+<ul>
+<li>zod validation on every body/query/params; unknown fields rejected on writes.</li>
+<li>Parameterized SQL only (Drizzle). No string-built SQL with user input.</li>
+<li>Strict CSP with per-request nonce, <code>strict-dynamic</code> for the storefront; admin CSP
+adds <code>frame-ancestors 'none'</code>. HSTS, <code>X-Content-Type-Options</code>, <code>Referrer-Policy</code>.</li>
+<li>Uploads: presigned PUT with size/content-type constraints, then worker
+re-encode with <code>sharp</code>; reject SVG uploads; strip EXIF; private bucket by
+default; short-lived signed reads for invoices.</li>
+<li>Secrets only in env. API keys stored hashed with a visible prefix. TOTP and
+provider credentials encrypted at rest with <code>ENCRYPTION_KEY</code> when they must be
+in the DB.</li>
+<li>Webhook signature verification on raw bytes, constant-time compare, replay
+window, and amount/currency/order checks.</li>
+<li>Dependency and secret scanning in CI; <code>pnpm audit</code> reviewed, not auto-fixed
+blindly. OWASP Top 10 review in Phase 6.</li>
+</ul>
+<h3 id="510-search-and-caching">5.10 Search and caching</h3>
+<ul>
+<li>Launch search: Postgres <code>tsvector</code> (title, description, tags, SKU) with GIN,
+plus <code>pg_trgm</code> for fuzzy handles/titles. Facets (category, price, availability,
+tags) are one SQL query with CTEs; no N+1 and no separate search cluster.</li>
+<li>Phase 5 adds <code>product_embeddings</code> (pgvector) and hybrid ranking with reciprocal
+rank fusion; keyword search remains the fallback if the AI provider is down.</li>
+<li>Storefront uses ISR with tags: <code>product:&lt;id&gt;</code>, <code>collection:&lt;handle&gt;</code>,
+<code>catalog</code>, <code>theme</code>, <code>page:&lt;slug&gt;</code>. The API/worker calls a signed internal
+revalidation endpoint after publishes; TTL (60s) is the safety net.</li>
+<li>Preview responses are <code>private, no-store</code>, <code>Vary: Cookie</code>, <code>noindex</code>; the
+preview cookie is signed and short-lived.</li>
+<li>Images are served immutably from a CDN/R2 with content-hashed keys and
+<code>Cache-Control: public, max-age=31536000, immutable</code>.</li>
+</ul>
+<h3 id="511-i18n-currency-and-locations">5.11 i18n, currency, and locations</h3>
+<ul>
+<li><code>locale</code> on customers/orders/carts, default <code>en-IN</code>; UI strings via message
+catalogs. <code>translations</code> stores per-entity field translations
+(<code>entity_type, entity_id, locale, field, value</code>) for products/pages/themes.</li>
+<li><code>currency</code> + <code>presentment_currency</code> + <code>exchange_rate</code> on carts/orders from day
+one. Tax is always computed in INR; presentment is display-only until a future
+phase.</li>
+<li><code>locations</code> + <code>inventory_levels</code> model stock per location. Orders record the
+fulfilling location. Transfers are ledger pairs (<code>transfer_out</code>/<code>transfer_in</code>)
+with one idempotency key.</li>
+</ul>
+<h3 id="512-observability">5.12 Observability</h3>
+<ul>
+<li>Structured JSON logs (pino) with <code>request_id</code>, <code>correlation_id</code>, <code>actor_id</code>,
+route, status, duration. Redact cookies, auth headers, OTPs, phone/email in
+logs where not needed for support.</li>
+<li>Error tracking via a thin <code>ErrorReporter</code> interface, Sentry-compatible; no-op in
+dev.</li>
+<li><code>/healthz</code> (liveness) and <code>/readyz</code> (DB, Redis, storage, queue lag). Docker
+healthchecks use them.</li>
+<li>BullMQ failed jobs are visible in admin (<code>job:read</code>) with retry. Slow query log
+threshold 200ms in production. Daily metrics job also records DB size and queue
+depth.</li>
+<li>Branded 404/500/maintenance pages and a checkout recovery path; production
+responses never include stack traces, SQL, or internal IDs.</li>
+</ul>
+<hr>
+<h2 id="6-database-schema">6. Database schema</h2>
+<h3 id="61-conventions">6.1 Conventions</h3>
+<ul>
+<li><code>snake_case</code>, plural table names. <code>id uuid primary key default gen_random_uuid()</code>
+unless a natural/composite key is noted. UUIDs are never used as authorization.</li>
+<li><code>created_at timestamptz not null default now()</code> everywhere; <code>updated_at</code> with a
+trigger where rows mutate. Financial/append-only tables have no <code>updated_at</code>.</li>
+<li>Money: <code>bigint</code> minor units, <code>CHECK (amount_minor &gt;= 0)</code> where negative is
+invalid. Rates: integer <code>_bp</code>. Quantities: <code>integer</code> with <code>CHECK</code>.</li>
+<li>Enums are <code>text</code> + named <code>CHECK</code> constraints (e.g. <code>orders_status_check</code>), not
+Postgres enum types, so adding a value is a normal migration.</li>
+<li><code>jsonb</code> only for snapshots/config validated by zod; never for money that needs
+aggregation.</li>
+<li>Soft delete (<code>deleted_at</code>) only for products, variants, categories,
+collections, customers, pages, discounts, files, users, locations. Orders,
+payments, invoices, ledger, audit, and events are never deleted.</li>
+<li>Foreign keys: <code>RESTRICT</code> for financial parents (order/payment/invoice),
+<code>CASCADE</code> only for owned presentation rows (images, options, cart lines).
+Deleting a customer nulls/anonimizes references, never deletes orders.</li>
+<li>Every FK has an index. Unique indexes are partial where soft delete applies
+(<code>WHERE deleted_at IS NULL</code>).</li>
+<li>Extensions: <code>vector</code>, <code>pg_trgm</code>. <code>gen_random_uuid()</code> is in core Postgres 13+.</li>
+<li>Single tenant. There is no <code>store_id</code>; one deployment = one store. This is a
+deliberate simplification (D1 notes).</li>
+</ul>
+<h3 id="62-er-diagrams">6.2 ER diagrams</h3>
+<p>The diagrams show relationships, not every column. The table catalog in 6.3 is
+the column-level contract. Tier 1 tables are frozen after Phase 0 approval; Tier
+2+ tables are directional and may change when their phase is specified.</p>
+<h4 id="catalog-media-and-inventory">Catalog, media, and inventory</h4>
+<div class="mermaid">erDiagram
+  CATEGORIES ||--o{ PRODUCTS : classifies
+  PRODUCTS ||--o{ VARIANTS : has
+  PRODUCTS ||--o{ PRODUCT_OPTIONS : defines
+  PRODUCT_OPTIONS ||--o{ PRODUCT_OPTION_VALUES : offers
+  VARIANTS ||--o{ VARIANT_OPTION_VALUES : selected_by
+  PRODUCT_OPTION_VALUES ||--o{ VARIANT_OPTION_VALUES : used_in
+  PRODUCTS ||--o{ PRODUCT_IMAGES : displays
+  FILES ||--o{ PRODUCT_IMAGES : stores
+  PRODUCTS ||--o{ COLLECTION_PRODUCTS : listed_in
+  COLLECTIONS ||--o{ COLLECTION_PRODUCTS : contains
+  VARIANTS ||--o{ INVENTORY_LEVELS : stocked_at
+  LOCATIONS ||--o{ INVENTORY_LEVELS : holds
+  VARIANTS ||--o{ INVENTORY_LEDGER : audited_by
+  LOCATIONS ||--o{ INVENTORY_LEDGER : recorded_at
+  VARIANTS ||--o{ INVENTORY_UNITS : serialized_as
+  VARIANTS ||--o{ STOCK_RESERVATIONS : reserved_as
+  VARIANTS ||--o{ PRODUCT_EMBEDDINGS : embedded_as
+
+  BARCODE_LOOKUPS {
+    text barcode PK
+    text provider PK
+    jsonb payload_json
+    boolean found
+    timestamptz fetched_at
+  }
+</div>
+<h4 id="customers-carts-orders-payments-tax">Customers, carts, orders, payments, tax</h4>
+<div class="mermaid">erDiagram
+  CUSTOMERS ||--o{ CUSTOMER_ADDRESSES : saves
+  CUSTOMERS ||--o{ CARTS : owns
+  CUSTOMERS ||--o{ ORDERS : places
+  CARTS ||--o{ CART_LINE_ITEMS : contains
+  CARTS ||--o{ CART_DISCOUNTS : applies
+  DISCOUNTS ||--o{ CART_DISCOUNTS : offered_as
+  CARTS ||--o| ORDERS : converts_to
+  ORDERS ||--o{ ORDER_LINE_ITEMS : contains
+  ORDERS ||--o{ ORDER_TAX_LINES : taxes
+  ORDERS ||--o{ ORDER_DISCOUNTS : discounts
+  ORDERS ||--o{ ORDER_EVENTS : timeline
+  ORDERS ||--o{ FULFILLMENTS : fulfills
+  FULFILLMENTS ||--o{ FULFILLMENT_ITEMS : packs
+  ORDERS ||--o{ PAYMENTS : paid_by
+  PAYMENTS ||--o{ REFUNDS : refunded_by
+  REFUNDS ||--o{ REFUND_LINE_ITEMS : breaks_down
+  ORDERS ||--o| INVOICES : invoiced_by
+  INVOICES ||--o{ INVOICE_LINE_ITEMS : contains
+  REFUNDS ||--o| CREDIT_NOTES : credited_by
+  DISCOUNTS ||--o{ DISCOUNT_REDEMPTIONS : redeemed
+  ORDERS ||--o{ DISCOUNT_REDEMPTIONS : uses
+  SHIPPING_ZONES ||--o{ SHIPPING_RATES : prices
+  NOTIFICATION_TEMPLATES ||--o{ NOTIFICATION_DELIVERIES : renders
+  ORDERS ||--o{ NOTIFICATION_DELIVERIES : notifies
+  ORDERS ||--o{ PAYMENT_WEBHOOK_EVENTS : reconciled_by
+
+  OTP_CHALLENGES {
+    uuid id PK
+    text identifier
+    text channel
+    text code_hash
+    timestamptz expires_at
+  }
+</div>
+<h4 id="platform-staff-content-themes">Platform, staff, content, themes</h4>
+<div class="mermaid">erDiagram
+  USERS ||--o{ USER_ROLES : assigned
+  ROLES ||--o{ USER_ROLES : grants
+  ROLES ||--o{ ROLE_PERMISSIONS : contains
+  USERS ||--o{ SESSIONS : authenticates
+  USERS ||--o{ AUDIT_LOGS : acts_in
+  USERS ||--o{ API_KEYS : creates
+  USERS ||--o{ PAGES : authors
+  USERS ||--o{ BLOG_POSTS : writes
+  THEMES ||--o{ THEME_VERSIONS : versions
+  THEME_VERSIONS ||--o{ THEME_SCHEDULES : scheduled_as
+  MENUS ||--o{ MENU_ITEMS : contains
+  MENU_ITEMS ||--o{ MENU_ITEMS : nests
+  FILES ||--o{ PAGES : backs
+  FILES ||--o{ BLOG_POSTS : covers
+
+  SETTINGS {
+    text key PK
+    jsonb value_json
+    uuid updated_by
+    timestamptz updated_at
+  }
+  REDIRECTS {
+    uuid id PK
+    text from_path
+    text to_path
+    integer status_code
+  }
+  DOCUMENT_SEQUENCES {
+    text doc_type PK
+    text fiscal_year PK
+    text prefix
+    bigint next_value
+  }
+  IDEMPOTENCY_KEYS {
+    text scope PK
+    text key PK
+    text request_hash
+    text status
+  }
+  OUTBOX_EVENTS {
+    uuid id PK
+    text name
+    text status
+    timestamptz available_at
+  }
+  TRANSLATIONS {
+    text entity_type PK
+    uuid entity_id PK
+    text locale PK
+    text field PK
+    text value
+  }
+</div>
+<h4 id="tier-25-tables-directional">Tier 2–5 tables (directional)</h4>
+<div class="mermaid">erDiagram
+  ORDERS ||--o{ ORDER_RETURNS : returns
+  ORDER_RETURNS ||--o{ RETURN_ITEMS : contains
+  REFUNDS ||--o| ORDER_RETURNS : settles
+  PRODUCTS ||--o{ REVIEWS : reviewed
+  CUSTOMERS ||--o{ REVIEWS : writes
+  REVIEWS ||--o{ REVIEW_IMAGES : shows
+  CUSTOMERS ||--o{ WISHLISTS : saves
+  WISHLISTS ||--o{ WISHLIST_ITEMS : contains
+  CUSTOMERS ||--o{ GIFT_CARDS : receives
+  CUSTOMERS ||--o{ STORE_CREDIT_LEDGER : credited
+  SUPPLIERS ||--o{ SUPPLIER_PRODUCTS : supplies
+  SUPPLIERS ||--o{ PURCHASE_ORDERS : receives
+  PURCHASE_ORDERS ||--o{ PURCHASE_ORDER_ITEMS : contains
+  WEBHOOK_ENDPOINTS ||--o{ WEBHOOK_DELIVERIES : delivers
+  POS_SESSIONS ||--o{ ORDERS : sells
+  VARIANTS ||--o{ BACK_IN_STOCK_SUBSCRIPTIONS : watches
+  VARIANTS ||--o{ BUNDLE_COMPONENTS : bundles_or_composes
+  FILES ||--o{ FEED_EXPORTS : exports
+  CARTS ||--o{ ABANDONED_CART_RECOVERIES : recovers
+  USERS ||--o{ BLOG_POSTS : writes
+  USERS ||--o{ AI_GENERATIONS : requests
+
+  DAILY_METRICS {
+    date day PK
+    bigint gross_revenue_minor
+    bigint cogs_minor
+    bigint refunds_minor
+  }
+  SEARCH_QUERIES {
+    uuid id PK
+    text query
+    int result_count
+    uuid clicked_product_id
+  }
+  AI_USAGE_DAILY {
+    date day PK
+    text feature PK
+    int calls
+    bigint cost_minor
+  }
+</div>
+<h3 id="63-table-catalog">6.3 Table catalog</h3>
+<p>Column lists here are the review contract. Standard columns (<code>id</code>, <code>created_at</code>,
+<code>updated_at</code>, soft delete where applicable) are omitted from the prose but are
+present. &quot;Phase&quot; is the first phase that creates the table; later phases may add
+columns.</p>
+<h4 id="platform-and-identity">Platform and identity</h4>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Table</th>
+<th>Purpose and key columns</th>
+<th style="text-align:center">Phase</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>settings</code></td>
+<td>Key/value store for store profile, GSTIN, seller state, invoice prefixes, feature flags, active/default theme, kill switch. <code>key</code> unique, <code>value_json</code>, <code>updated_by</code>. Typed accessors in code.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>users</code></td>
+<td>Staff accounts. <code>email</code> unique (lowercase), <code>name</code>, <code>password_hash</code>, <code>status</code> (invited/active/disabled), <code>totp_secret_enc</code>, <code>totp_enabled</code>, <code>failed_login_count</code>, <code>locked_until</code>, <code>last_login_at</code>, <code>deleted_at</code>.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>roles</code></td>
+<td><code>name</code>, <code>slug</code> unique, <code>is_superadmin</code>, <code>description</code>. Seeded: owner (superadmin), manager, staff, read_only, pos_operator.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>user_roles</code></td>
+<td>Composite PK <code>(user_id, role_id)</code>. A user's effective permissions are the union of roles.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>role_permissions</code></td>
+<td>Composite PK <code>(role_id, permission_key)</code>. Keys validated against the module registry at boot.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>sessions</code></td>
+<td>Opaque server sessions for staff and customers. <code>subject_type</code> (staff/customer), <code>subject_id</code>, <code>token_hash</code> unique, <code>ip</code>, <code>user_agent</code>, <code>expires_at</code>, <code>revoked_at</code>, <code>last_seen_at</code>. Index <code>(subject_type, subject_id)</code>.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>audit_logs</code></td>
+<td>Append-only. <code>actor_type</code>, <code>actor_id</code>, <code>action</code>, <code>entity_type</code>, <code>entity_id</code>, <code>before_json</code>, <code>after_json</code>, <code>ip</code>, <code>user_agent</code>, <code>request_id</code>. Indexes on <code>(entity_type, entity_id, created_at)</code> and <code>(actor_id, created_at)</code>. UPDATE/DELETE blocked by trigger.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>api_keys</code></td>
+<td>Public API keys (Phase 4). <code>name</code>, <code>key_prefix</code>, <code>key_hash</code> unique, <code>scopes text[]</code>, <code>created_by</code>, <code>last_used_at</code>, <code>expires_at</code>, <code>revoked_at</code>. Plaintext shown once.</td>
+<td style="text-align:center">4</td>
+</tr>
+<tr>
+<td><code>idempotency_keys</code></td>
+<td><code>scope</code>, <code>key</code> composite unique, <code>request_hash</code>, <code>status</code> (in_progress/completed/failed), <code>response_status</code>, <code>response_json</code>, <code>expires_at</code>. Cleanup job after 48h.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>outbox_events</code></td>
+<td>Transactional outbox. <code>event_id</code> unique, <code>name</code>, <code>version</code>, <code>payload_json</code>, <code>occurred_at</code>, <code>status</code> (pending/dispatched/failed), <code>attempts</code>, <code>available_at</code>, <code>dispatched_at</code>, <code>last_error</code>. Index <code>(status, available_at)</code>.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>document_sequences</code></td>
+<td>Gap-controlled numbering. Composite PK <code>(doc_type, fiscal_year)</code>, <code>prefix</code>, <code>next_value</code>. Locked with <code>SELECT ... FOR UPDATE</code> inside the issuing transaction.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>translations</code></td>
+<td>Per-field content translations. Composite PK <code>(entity_type, entity_id, locale, field)</code>, <code>value</code>. Used by catalog/pages/themes when i18n ships.</td>
+<td style="text-align:center">3</td>
+</tr>
+<tr>
+<td><code>otp_challenges</code></td>
+<td><code>identifier</code> (email/phone), <code>channel</code>, <code>purpose</code>, <code>code_hash</code>, <code>attempts</code>, <code>max_attempts</code>, <code>expires_at</code>, <code>consumed_at</code>, <code>ip</code>. Rate-limited; single use.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>files</code></td>
+<td>Object-storage metadata. <code>storage_key</code> unique, <code>bucket</code>, <code>mime</code>, <code>size_bytes</code>, <code>sha256</code>, <code>width</code>, <code>height</code>, <code>kind</code> (image/pdf/label/other), <code>visibility</code> (public/private), <code>uploaded_by</code>, <code>deleted_at</code>.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>barcode_lookups</code></td>
+<td>Cache for external barcode lookups. Composite PK <code>(barcode, provider)</code>, <code>payload_json</code>, <code>found</code>, <code>fetched_at</code>, <code>expires_at</code>. Unknown results cached briefly to avoid hammering the provider.</td>
+<td style="text-align:center">2</td>
+</tr>
+</tbody>
+</table></div>
+<h4 id="catalog">Catalog</h4>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Table</th>
+<th>Purpose and key columns</th>
+<th style="text-align:center">Phase</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>categories</code></td>
+<td>Taxonomy tree distinct from merchandising collections. <code>parent_id</code> self-FK, <code>name</code>, <code>slug</code> unique, <code>path</code> (materialized, e.g. <code>/home/kitchen</code>), <code>description</code>, <code>position</code>, SEO fields, <code>deleted_at</code>.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>products</code></td>
+<td>Sellable parent. <code>handle</code> unique, <code>title</code>, <code>description_html</code>, <code>status</code> (draft/active/archived), <code>vendor</code>, <code>category_id</code>, <code>tags text[]</code>, <code>attributes_json</code>, SEO fields, <code>og_image_id</code>, <code>search_vector tsvector</code> maintained by the catalog service in the same transaction (or trigger; expression volatility verified in Phase 1), <code>published_at</code>, <code>deleted_at</code>. GIN on tags and search vector; trigram index on title.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>product_options</code></td>
+<td>Option definitions per product (<code>Size</code>, <code>Color</code>). <code>product_id</code>, <code>name</code>, <code>position</code>; unique <code>(product_id, name)</code>.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>product_option_values</code></td>
+<td>Values for an option (<code>M</code>, <code>Red</code>). <code>option_id</code>, <code>value</code>, <code>position</code>; unique <code>(option_id, value)</code>.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>variants</code></td>
+<td>Stock-keeping unit. <code>product_id</code>, <code>sku</code> (unique partial where not null), <code>barcode</code> (unique partial), <code>title</code>, <code>price_minor</code>, <code>compare_at_price_minor</code>, <code>cost_price_minor</code>, <code>weight_grams</code>, <code>requires_shipping</code>, <code>tax_inclusive</code> default true, <code>hsn_code</code>, <code>gst_rate_bp</code>, <code>position</code>, <code>active</code>, <code>deleted_at</code>. Price/stock indexes.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>variant_option_values</code></td>
+<td>Composite PK <code>(variant_id, option_id)</code>, <code>option_value_id</code>. Defines the variant matrix; unique <code>(variant_id, option_value_id)</code>.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>product_images</code></td>
+<td><code>product_id</code>, <code>file_id</code>, <code>variant_id</code> nullable, <code>alt</code> required for published products, <code>position</code>. Unique <code>(product_id, position)</code> where not deleted.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>collections</code></td>
+<td>Merchandising collections. <code>handle</code> unique, <code>title</code>, <code>type</code> (manual/automated), <code>rules_json</code> (validated rule DSL), <code>sort_order</code>, <code>published_at</code>, SEO fields, <code>deleted_at</code>.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>collection_products</code></td>
+<td>Composite PK <code>(collection_id, product_id)</code>, <code>position</code>. Rebuilt transactionally for automated collections.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>product_embeddings</code></td>
+<td>Semantic index. Composite PK <code>(product_id, model)</code>, <code>embedding vector(1536)</code>, <code>content_hash</code>, <code>updated_at</code>. IVFFlat/HNSW index added when the row count justifies it.</td>
+<td style="text-align:center">5</td>
+</tr>
+</tbody>
+</table></div>
+<h4 id="inventory-and-purchasing">Inventory and purchasing</h4>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Table</th>
+<th>Purpose and key columns</th>
+<th style="text-align:center">Phase</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>locations</code></td>
+<td>Warehouse/store/POS. <code>name</code>, <code>code</code> unique, <code>type</code>, address fields, <code>is_default</code>, <code>active</code>, <code>deleted_at</code>.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>inventory_levels</code></td>
+<td>Projection per <code>(variant_id, location_id)</code> composite PK: <code>on_hand</code>, <code>reserved</code>, <code>incoming</code>, <code>safety_stock</code>, <code>version</code>, <code>updated_at</code>. CHECKs non-negative. Hot path for checkout reservation.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>inventory_ledger</code></td>
+<td>Append-only source of truth. <code>variant_id</code>, <code>location_id</code>, <code>delta</code> nonzero, <code>reason_code</code>, <code>reference_type</code>, <code>reference_id</code>, <code>actor_type</code>, <code>actor_id</code>, <code>note</code>, <code>before_qty</code>, <code>after_qty</code>, <code>idempotency_key</code> unique. CHECK <code>before_qty + delta = after_qty</code>. Index <code>(variant_id, location_id, created_at)</code>. UPDATE/DELETE blocked. Write path ships in Phase 1; Phase 2 adds the operations UI and reconciliation.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>inventory_units</code></td>
+<td>Serialized physical items. <code>variant_id</code>, <code>location_id</code>, <code>serial</code> unique, <code>qr_token</code> unique, <code>status</code> (in_stock/reserved/sold/damaged/lost/returned), <code>order_line_item_id</code>, <code>last_ledger_id</code>.</td>
+<td style="text-align:center">2</td>
+</tr>
+<tr>
+<td><code>stock_reservations</code></td>
+<td><code>cart_id</code> or <code>order_id</code>, <code>variant_id</code>, <code>location_id</code>, <code>quantity</code>, <code>status</code> (active/committed/released/expired), <code>expires_at</code>, <code>idempotency_key</code> unique, <code>released_at</code>. Partial index on active reservations by expiry.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>pos_sessions</code></td>
+<td><code>location_id</code>, <code>opened_by</code>, <code>opened_at</code>, <code>closed_at</code>, <code>opening_cash_minor</code>, <code>counted_cash_minor</code>, <code>expected_cash_minor</code>, <code>variance_minor</code>, <code>status</code> (open/closed), <code>notes</code>. One open session per location enforced by partial unique index.</td>
+<td style="text-align:center">2</td>
+</tr>
+<tr>
+<td><code>suppliers</code></td>
+<td><code>name</code>, <code>contact_name</code>, <code>phone</code>, <code>email</code>, <code>gstin</code>, <code>notes</code>, <code>active</code>.</td>
+<td style="text-align:center">4</td>
+</tr>
+<tr>
+<td><code>supplier_products</code></td>
+<td>Composite PK <code>(supplier_id, variant_id)</code>, <code>supplier_sku</code>, <code>last_cost_minor</code>, <code>lead_time_days</code>.</td>
+<td style="text-align:center">4</td>
+</tr>
+<tr>
+<td><code>purchase_orders</code></td>
+<td><code>supplier_id</code>, <code>po_number</code> unique, <code>status</code> (draft/ordered/received/cancelled), <code>location_id</code>, <code>expected_at</code>, <code>received_at</code>, <code>subtotal_minor</code>, <code>tax_minor</code>, <code>total_minor</code>, <code>notes</code>, <code>created_by</code>.</td>
+<td style="text-align:center">4</td>
+</tr>
+<tr>
+<td><code>purchase_order_items</code></td>
+<td><code>purchase_order_id</code>, <code>variant_id</code>, <code>quantity_ordered</code>, <code>quantity_received</code>, <code>unit_cost_minor</code>, <code>gst_rate_bp</code>, <code>tax_minor</code>, <code>total_minor</code>. Receiving writes <code>inventory_ledger</code> rows.</td>
+<td style="text-align:center">4</td>
+</tr>
+</tbody>
+</table></div>
+<h4 id="customers-and-carts">Customers and carts</h4>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Table</th>
+<th>Purpose and key columns</th>
+<th style="text-align:center">Phase</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>customers</code></td>
+<td><code>email</code> (normalized, unique partial), <code>phone</code> (E.164, unique partial), <code>first_name</code>, <code>last_name</code>, <code>password_hash</code> nullable, <code>email_verified_at</code>, <code>phone_verified_at</code>, <code>accepts_marketing</code>, <code>tags text[]</code>, <code>notes</code>, <code>tax_exempt</code>, <code>default_address_id</code>, <code>total_spent_minor</code> projection, <code>orders_count</code>, <code>last_order_at</code>, <code>locale</code>, <code>anonymized_at</code>, <code>deleted_at</code>.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>customer_addresses</code></td>
+<td><code>customer_id</code>, <code>label</code>, <code>name</code>, <code>phone</code>, <code>line1</code>, <code>line2</code>, <code>city</code>, <code>state_code</code>, <code>pincode</code>, <code>country_code</code> default IN, <code>is_default_shipping</code>, <code>is_default_billing</code>, <code>deleted_at</code>.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>carts</code></td>
+<td><code>token</code> unique (opaque), <code>customer_id</code> nullable, <code>email</code>, <code>phone</code>, <code>currency</code>, <code>presentment_currency</code>, <code>status</code> (active/completed/abandoned/merged), cached <code>subtotal_minor</code>/<code>discount_minor</code>/<code>tax_minor</code>/<code>shipping_minor</code>/<code>total_minor</code>, address snapshots, <code>selected_shipping_rate_id</code>, <code>discount_codes text[]</code>, <code>source</code>, <code>anonymous_id</code>, <code>utm_json</code>, <code>expires_at</code>, <code>completed_at</code>, <code>order_id</code>.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>cart_line_items</code></td>
+<td><code>cart_id</code>, <code>variant_id</code>, <code>quantity</code>, <code>line_key</code> (hash of variant + properties), snapshots of <code>unit_price_minor</code>, title, SKU, HSN, <code>gst_rate_bp</code>, <code>tax_inclusive</code>, <code>properties_json</code>. Unique <code>(cart_id, line_key)</code>.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>cart_discounts</code></td>
+<td>Composite PK <code>(cart_id, discount_id)</code>, <code>code</code> snapshot, <code>applied_at</code>.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>abandoned_cart_recoveries</code></td>
+<td><code>cart_id</code>, <code>customer_id</code>, <code>channel</code>, <code>step</code> (1/2/3), <code>sent_at</code>, <code>opened_at</code>, <code>recovered_order_id</code>. Unique <code>(cart_id, channel, step)</code>.</td>
+<td style="text-align:center">4</td>
+</tr>
+</tbody>
+</table></div>
+<h4 id="orders-payments-invoicing">Orders, payments, invoicing</h4>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Table</th>
+<th>Purpose and key columns</th>
+<th style="text-align:center">Phase</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>orders</code></td>
+<td><code>order_number</code> unique, <code>sequence_number</code> unique, <code>customer_id</code> nullable, <code>email</code>, <code>phone</code>, <code>status</code> (open/completed/cancelled/archived), <code>payment_status</code> (pending/authorized/paid/partially_refunded/refunded/failed/cod_pending), <code>fulfillment_status</code> (unfulfilled/partially_fulfilled/fulfilled/delivered), totals in minor units (subtotal, discount, shipping, tax, total, paid, refunded), <code>currency</code>, <code>presentment_currency</code>, <code>exchange_rate</code>, <code>tax_inclusive</code>, seller/buyer snapshots, shipping/billing address JSONB snapshots, <code>place_of_supply_state_code</code>, <code>source</code> (web/pos/admin), <code>cart_id</code>, <code>pos_session_id</code>, <code>tags</code>, <code>cancel_reason</code>, lifecycle timestamps.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>order_line_items</code></td>
+<td><code>order_id</code>, <code>variant_id</code>/<code>product_id</code> nullable (kept for history), title/SKU/HSN snapshots, <code>quantity</code>, <code>unit_price_minor</code>, <code>unit_cost_minor</code>, <code>discount_minor</code>, <code>taxable_minor</code>, <code>tax_minor</code>, <code>total_minor</code>, <code>gst_rate_bp</code>, <code>tax_inclusive</code>, <code>fulfilled_quantity</code>, <code>refunded_quantity</code>, <code>requires_shipping</code>, <code>weight_grams</code>, <code>properties_json</code>.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>order_tax_lines</code></td>
+<td>Per-line tax breakdown: <code>order_id</code>, <code>line_type</code> (product/shipping), <code>order_line_item_id</code> nullable for shipping, <code>hsn_code</code>/<code>sac_code</code>, <code>gst_rate_bp</code>, <code>taxable_minor</code>, <code>cgst_minor</code>, <code>sgst_minor</code>, <code>igst_minor</code>, <code>cess_minor</code>, <code>tax_inclusive</code>, <code>jurisdiction_state_code</code>.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>order_discounts</code></td>
+<td><code>order_id</code>, <code>discount_id</code> nullable, <code>code</code>, <code>type</code>, <code>title</code>, <code>amount_minor</code>, <code>allocation_json</code> (line allocations). Immutable after placement.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>order_events</code></td>
+<td>Append-only timeline and staff notes. <code>order_id</code>, <code>type</code> (placed/paid/packed/shipped/delivered/cancelled/refunded/note/email_sent/…), <code>actor_type</code>, <code>actor_id</code>, <code>visibility</code> (internal/customer), <code>body</code>, <code>data_json</code>.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>fulfillments</code></td>
+<td><code>order_id</code>, <code>location_id</code>, <code>status</code> (pending/packed/shipped/delivered/cancelled), <code>carrier</code>, <code>awb</code>, <code>tracking_url</code>, <code>provider_shipment_id</code>, <code>weight_grams</code>, <code>label_file_id</code>, <code>shipped_at</code>, <code>delivered_at</code>, <code>created_by</code>.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>fulfillment_items</code></td>
+<td><code>fulfillment_id</code>, <code>order_line_item_id</code>, <code>quantity</code>.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>payments</code></td>
+<td><code>order_id</code>, <code>provider</code> (razorpay/cod/manual/store_credit), <code>method</code> (upi/card/netbanking/wallet/cod/manual), <code>status</code> (created/authorized/captured/failed/cancelled), <code>amount_minor</code>, <code>currency</code>, <code>provider_order_id</code>, <code>provider_payment_id</code> unique partial, <code>fee_minor</code>, <code>failure_code</code>, <code>failure_reason</code>, <code>captured_at</code>, <code>idempotency_key</code> unique, <code>raw_json</code> redacted.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>payment_webhook_events</code></td>
+<td><code>provider</code>, <code>provider_event_id</code> composite unique, <code>event_type</code>, <code>signature_valid</code>, <code>payload_json</code>, <code>normalized_json</code>, <code>status</code> (received/processed/ignored/failed), <code>attempts</code>, <code>received_at</code>, <code>processed_at</code>, <code>last_error</code>. Raw payload retained 90 days.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>refunds</code></td>
+<td><code>order_id</code>, <code>payment_id</code>, <code>amount_minor</code>, <code>currency</code>, <code>reason</code>, <code>status</code> (pending/processed/failed), <code>provider_refund_id</code>, <code>idempotency_key</code> unique, <code>initiated_by</code>, <code>processed_at</code>, <code>credit_note_id</code>.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>refund_line_items</code></td>
+<td><code>refund_id</code>, <code>order_line_item_id</code>, <code>quantity</code>, <code>amount_minor</code>, <code>restock</code>.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>invoices</code></td>
+<td><code>order_id</code> unique, <code>invoice_number</code> unique, <code>fiscal_year</code>, <code>invoice_date</code>, <code>status</code> (issued/cancelled), seller snapshot, buyer snapshot, <code>place_of_supply_state_code</code>, <code>supply_type</code> (intra/inter), <code>taxable_minor</code>, CGST/SGST/IGST/cess totals, <code>shipping_minor</code>, <code>discount_minor</code>, <code>round_off_minor</code>, <code>grand_total_minor</code>, <code>currency</code>, <code>pdf_file_id</code>, <code>pdf_sha256</code>, <code>irn</code> nullable, <code>issued_at</code>, <code>cancelled_at</code>, <code>cancel_reason</code>. Immutable once issued.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>invoice_line_items</code></td>
+<td><code>invoice_id</code>, <code>line_type</code> (product/shipping), <code>order_line_item_id</code> nullable, <code>description</code>, <code>hsn_code</code>/<code>sac_code</code>, <code>quantity</code>, <code>unit_price_minor</code>, <code>discount_minor</code>, <code>taxable_minor</code>, <code>gst_rate_bp</code>, CGST/SGST/IGST/cess, <code>line_total_minor</code>.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>credit_notes</code></td>
+<td><code>order_id</code>, <code>refund_id</code>, <code>credit_note_number</code> unique, <code>fiscal_year</code>, <code>credit_note_date</code>, <code>reason</code>, tax totals, <code>grand_total_minor</code>, <code>pdf_file_id</code>, <code>pdf_sha256</code>, <code>issued_at</code>.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>order_returns</code></td>
+<td><code>order_id</code>, <code>return_number</code> unique, <code>status</code> (requested/approved/rejected/in_transit/received/refunded/closed), <code>reason</code>, customer/admin notes, lifecycle timestamps, <code>refund_id</code>, <code>created_by</code>.</td>
+<td style="text-align:center">4</td>
+</tr>
+<tr>
+<td><code>return_items</code></td>
+<td><code>return_id</code>, <code>order_line_item_id</code>, <code>quantity</code>, <code>reason</code>, <code>condition</code>, <code>restock</code>, <code>refund_amount_minor</code>.</td>
+<td style="text-align:center">4</td>
+</tr>
+</tbody>
+</table></div>
+<h4 id="pricing-and-shipping">Pricing and shipping</h4>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Table</th>
+<th>Purpose and key columns</th>
+<th style="text-align:center">Phase</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>discounts</code></td>
+<td><code>code</code> unique nullable (null = automatic), <code>title</code>, <code>type</code> (percentage/fixed/free_shipping/bxgy), <code>value_bp</code>/<code>value_minor</code>, <code>applies_to</code> (order/products/collections/shipping), <code>target_ids uuid[]</code>, <code>min_order_minor</code>, <code>min_quantity</code>, <code>max_discount_minor</code>, <code>starts_at</code>, <code>ends_at</code>, <code>usage_limit</code>, <code>per_customer_limit</code>, <code>stackable</code>, <code>priority</code>, <code>status</code>, <code>conditions_json</code>, <code>created_by</code>, <code>deleted_at</code>.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>discount_redemptions</code></td>
+<td><code>discount_id</code>, <code>order_id</code>, <code>customer_id</code>, <code>amount_minor</code>; unique <code>(discount_id, order_id)</code>. Per-customer limits enforced by count under lock.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>shipping_zones</code></td>
+<td><code>name</code>, <code>country_code</code> default IN, <code>state_codes text[]</code>, <code>is_rest_of_country</code>, <code>priority</code>, <code>active</code>. Zones are non-overlapping by priority validation.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>shipping_rates</code></td>
+<td><code>zone_id</code>, <code>name</code>, <code>type</code> (flat/weight/price/free), min/max weight or order value, <code>amount_minor</code>, <code>free_over_minor</code>, <code>cod_fee_minor</code>, <code>carrier</code>, <code>service_code</code>, <code>position</code>, <code>active</code>.</td>
+<td style="text-align:center">1</td>
+</tr>
+</tbody>
+</table></div>
+<h4 id="notifications">Notifications</h4>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Table</th>
+<th>Purpose and key columns</th>
+<th style="text-align:center">Phase</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>notification_templates</code></td>
+<td><code>key</code> + <code>channel</code> + <code>locale</code> unique; <code>subject</code>, <code>body</code> (rendered with a safe template engine, no arbitrary code), <code>enabled</code>, <code>version</code>, <code>updated_by</code>. Seeded for order confirmation, shipped, delivered, refund, invoice, OTP, abandoned cart.</td>
+<td style="text-align:center">1</td>
+</tr>
+<tr>
+<td><code>notification_deliveries</code></td>
+<td><code>template_key</code>, <code>channel</code>, <code>to_address</code>, <code>order_id</code>, <code>provider</code>, <code>provider_message_id</code>, <code>status</code> (queued/sent/delivered/failed), <code>attempts</code>, <code>idempotency_key</code> unique, <code>error</code>, <code>sent_at</code>.</td>
+<td style="text-align:center">1</td>
+</tr>
+</tbody>
+</table></div>
+<h4 id="content-and-themes">Content and themes</h4>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Table</th>
+<th>Purpose and key columns</th>
+<th style="text-align:center">Phase</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>pages</code></td>
+<td>CMS/policy pages. <code>slug</code> unique, <code>title</code>, <code>body_html</code> (sanitized), <code>type</code> (page/policy), <code>policy_key</code> unique nullable (returns/privacy/terms/shipping), <code>status</code> (draft/published), SEO fields, <code>published_at</code>, <code>deleted_at</code>.</td>
+<td style="text-align:center">3</td>
+</tr>
+<tr>
+<td><code>redirects</code></td>
+<td><code>from_path</code> unique, <code>to_path</code>, <code>status_code</code> (301/302), <code>hits</code>, <code>created_by</code>. Middleware/cache reads this table; loop detection on write.</td>
+<td style="text-align:center">3</td>
+</tr>
+<tr>
+<td><code>menus</code></td>
+<td><code>handle</code> unique, <code>title</code>, <code>location</code> (header/footer/mobile).</td>
+<td style="text-align:center">3</td>
+</tr>
+<tr>
+<td><code>menu_items</code></td>
+<td><code>menu_id</code>, <code>parent_id</code> self-FK, <code>label</code>, <code>url</code>, <code>type</code> (custom/page/collection/product), <code>target_id</code>, <code>position</code>, <code>open_new_tab</code>.</td>
+<td style="text-align:center">3</td>
+</tr>
+<tr>
+<td><code>themes</code></td>
+<td>Theme pack identity. <code>name</code>, <code>slug</code> unique, <code>description</code>, <code>is_system</code>, <code>created_by</code>, <code>archived_at</code>. Seeded presets: Default, Christmas, New Year, Diwali, Holi, Eid, Black Friday, Summer Sale.</td>
+<td style="text-align:center">3</td>
+</tr>
+<tr>
+<td><code>theme_versions</code></td>
+<td>Immutable version payload. <code>theme_id</code>, <code>version</code> (unique per theme), <code>status</code> (draft/preview/published/archived), <code>based_on_version_id</code>, <code>tokens_json</code>, <code>icons_json</code>, <code>assets_json</code>, <code>animations_json</code>, <code>content_json</code>, <code>settings_json</code>, <code>checksum</code>, <code>created_by</code>, <code>published_at</code>, <code>published_by</code>.</td>
+<td style="text-align:center">3</td>
+</tr>
+<tr>
+<td><code>theme_schedules</code></td>
+<td><code>theme_version_id</code>, <code>starts_at</code>, <code>ends_at</code>, <code>timezone</code> default <code>Asia/Kolkata</code>, <code>status</code> (scheduled/active/completed/cancelled), <code>created_by</code>, cancellation fields. Exclusion constraint on overlapping <code>tstzrange</code> for scheduled/active rows; CHECK <code>ends_at &gt; starts_at</code>.</td>
+<td style="text-align:center">3</td>
+</tr>
+<tr>
+<td><code>blog_posts</code></td>
+<td><code>slug</code> unique, <code>title</code>, <code>excerpt</code>, <code>body_html</code> sanitized, <code>cover_file_id</code>, <code>author_id</code>, <code>status</code> (draft/published), <code>tags text[]</code>, SEO fields, <code>published_at</code>, <code>deleted_at</code>.</td>
+<td style="text-align:center">4</td>
+</tr>
+</tbody>
+</table></div>
+<h4 id="merchandising-growth-integrations-ai-reporting">Merchandising, growth, integrations, AI, reporting</h4>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Table</th>
+<th>Purpose and key columns</th>
+<th style="text-align:center">Phase</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>reviews</code></td>
+<td><code>product_id</code>, <code>customer_id</code>, <code>order_id</code> nullable, <code>rating</code> 1–5 CHECK, <code>title</code>, <code>body</code>, <code>status</code> (pending/approved/rejected), <code>verified_purchase</code>, <code>admin_reply</code>, <code>published_at</code>. Unique <code>(product_id, customer_id, order_id)</code> to prevent duplicates.</td>
+<td style="text-align:center">4</td>
+</tr>
+<tr>
+<td><code>review_images</code></td>
+<td><code>review_id</code>, <code>file_id</code>, <code>position</code>.</td>
+<td style="text-align:center">4</td>
+</tr>
+<tr>
+<td><code>wishlists</code></td>
+<td><code>customer_id</code> nullable, <code>token</code> unique nullable (guest), unique customer.</td>
+<td style="text-align:center">4</td>
+</tr>
+<tr>
+<td><code>wishlist_items</code></td>
+<td><code>wishlist_id</code>, <code>product_id</code>, <code>variant_id</code> nullable; unique <code>(wishlist_id, product_id)</code>.</td>
+<td style="text-align:center">4</td>
+</tr>
+<tr>
+<td><code>gift_cards</code></td>
+<td><code>code_hash</code> unique, <code>code_last4</code>, <code>initial_minor</code>, <code>balance_minor</code>, <code>currency</code>, <code>status</code> (active/disabled/expired), <code>expires_at</code>, <code>customer_id</code>, <code>order_id</code>, <code>created_by</code>.</td>
+<td style="text-align:center">4</td>
+</tr>
+<tr>
+<td><code>store_credit_ledger</code></td>
+<td>Append-only. <code>customer_id</code>, <code>delta_minor</code> nonzero, <code>balance_after_minor</code>, <code>reason</code>, <code>reference_type</code>, <code>reference_id</code>, <code>actor_id</code>, <code>idempotency_key</code> unique.</td>
+<td style="text-align:center">4</td>
+</tr>
+<tr>
+<td><code>back_in_stock_subscriptions</code></td>
+<td><code>variant_id</code>, <code>email</code>, <code>customer_id</code>, <code>status</code> (active/notified/cancelled), <code>notified_at</code>; unique <code>(variant_id, email)</code>.</td>
+<td style="text-align:center">4</td>
+</tr>
+<tr>
+<td><code>bundle_components</code></td>
+<td><code>bundle_variant_id</code>, <code>component_variant_id</code>, <code>quantity</code>, <code>discount_bp</code>; unique pair. Inventory deducts components, not the bundle.</td>
+<td style="text-align:center">4</td>
+</tr>
+<tr>
+<td><code>search_queries</code></td>
+<td><code>query</code>, <code>normalized</code>, <code>result_count</code>, <code>clicked_product_id</code>, <code>customer_id</code>, <code>session_id</code>, <code>created_at</code>. No raw IP; 90-day retention.</td>
+<td style="text-align:center">5</td>
+</tr>
+<tr>
+<td><code>webhook_endpoints</code></td>
+<td><code>url</code>, <code>secret_enc</code>, <code>events text[]</code>, <code>active</code>, <code>description</code>, <code>created_by</code>, <code>last_success_at</code>, <code>last_failure_at</code>.</td>
+<td style="text-align:center">4</td>
+</tr>
+<tr>
+<td><code>webhook_deliveries</code></td>
+<td><code>endpoint_id</code>, <code>event_id</code>, <code>event_name</code>, <code>payload_json</code>, <code>status</code> (pending/succeeded/failed), <code>attempts</code>, <code>response_status</code>, <code>next_attempt_at</code>, <code>last_error</code>.</td>
+<td style="text-align:center">4</td>
+</tr>
+<tr>
+<td><code>feed_exports</code></td>
+<td><code>type</code> (google_merchant/meta), <code>status</code>, <code>file_id</code>, <code>product_count</code>, <code>error</code>, <code>generated_at</code>, <code>created_by</code>.</td>
+<td style="text-align:center">4</td>
+</tr>
+<tr>
+<td><code>ai_generations</code></td>
+<td><code>feature</code>, <code>model</code>, <code>prompt_version</code>, <code>input_hash</code>, <code>input_json</code>, <code>output_json</code>, <code>status</code>, <code>cost_minor</code>, <code>input_tokens</code>, <code>output_tokens</code>, <code>latency_ms</code>, <code>actor_id</code>, <code>reviewed_by</code>, <code>applied_at</code>, <code>error</code>. Unique cache key <code>(feature, model, prompt_version, input_hash)</code> partial where succeeded.</td>
+<td style="text-align:center">5</td>
+</tr>
+<tr>
+<td><code>ai_usage_daily</code></td>
+<td>Composite PK <code>(day, feature)</code>: <code>calls</code>, <code>input_tokens</code>, <code>output_tokens</code>, <code>cost_minor</code>, <code>cap_minor</code>. Enforces daily caps before calls.</td>
+<td style="text-align:center">5</td>
+</tr>
+<tr>
+<td><code>daily_metrics</code></td>
+<td>Nightly rollup PK <code>day</code>: orders, paid orders, gross/net revenue, tax, shipping, discounts, COGS, refunds, AOV, new/returning customers. Dashboard reads this for ranges, live SQL for today.</td>
+<td style="text-align:center">2</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="64-integrity-and-performance-rules">6.4 Integrity and performance rules</h3>
+<ul>
+<li><strong>Hot checkout path</strong> is covered by indexes:
+<code>inventory_levels (variant_id, location_id)</code> PK,
+<code>carts (token)</code> unique, <code>cart_line_items (cart_id, line_key)</code> unique,
+<code>variants (product_id, position)</code>, <code>products (status, published_at)</code>,
+<code>orders (customer_id, created_at)</code>, <code>orders (status, created_at)</code>,
+<code>payments (order_id)</code>, <code>order_events (order_id, created_at)</code>.</li>
+<li><strong>Listing pages</strong> use a single query per page: product + variant aggregates +
+first image + inventory availability, via a lateral join or a covering query.
+No loop queries. EXPLAIN checks are part of Phase 1 acceptance.</li>
+<li><strong>Ledger reconciliation</strong> runs daily and on demand; it compares
+<code>SUM(delta)</code> per (variant, location) with <code>inventory_levels.on_hand</code>, and for
+serialized variants compares in-stock unit counts.</li>
+<li><strong>Append-only tables</strong>: <code>inventory_ledger</code>, <code>audit_logs</code>, <code>order_events</code>,
+<code>store_credit_ledger</code>. A shared trigger function raises on UPDATE/DELETE.
+Corrections are new rows.</li>
+<li><strong>Immutability</strong>: issued <code>invoices</code>, <code>invoice_line_items</code>, <code>credit_notes</code>,
+<code>order_tax_lines</code>, <code>order_discounts</code> are not edited. Corrections use credit
+notes or new documents.</li>
+<li><strong>Money invariants</strong> validated in tests and, where cheap, by CHECK:
+<code>total_minor = subtotal_minor - discount_total_minor + shipping_total_minor</code>
+under GST-inclusive pricing. <code>tax_total_minor</code> is the tax <strong>inside</strong> that total,
+not an extra charge. On the invoice, <code>grand_total_minor = taxable_total_minor + cgst + sgst + igst + cess + round_off_minor</code>, and <code>taxable_total_minor + tax_total_minor</code> equals the order total before round-off. If tax-exclusive
+pricing is ever enabled, the order formula becomes <code>total = subtotal - discount + shipping + tax</code>, using the same tested module. Also:
+<code>paid + refunded &lt;= total</code>, <code>fulfilled_quantity &lt;= quantity</code>,
+<code>refunded_quantity &lt;= quantity</code>.</li>
+<li><strong>Soft-delete uniqueness</strong>: handles, slugs, SKUs, emails use partial unique
+indexes <code>WHERE deleted_at IS NULL</code>.</li>
+<li><strong>No cascading deletes into financial data.</strong> Deleting a product archives it;
+variants referenced by orders are never hard-deleted.</li>
+</ul>
+<h3 id="65-migrations">6.5 Migrations</h3>
+<ul>
+<li>Drizzle Kit generates SQL into <code>packages/db/migrations</code>; triggers, exclusion
+constraints, partial indexes, and generated columns are added as explicit SQL
+migrations, reviewed like code.</li>
+<li>Migrations are forward-only in production (expand → deploy → contract). Each
+migration is tested on an empty DB <strong>and</strong> on a dump of the previous phase's
+schema (Phase 1 onward).</li>
+<li>Seed script creates: owner user, roles/permissions, store settings, GST sample
+settings, default theme + all presets, demo products with variants/stock, one
+shipping zone/rate, notification templates, and demo orders in several states.</li>
+<li><code>db:seed</code> is idempotent and refuses to run in production without an explicit
+flag.</li>
+</ul>
+<hr>
+<h2 id="7-api-surface">7. API surface</h2>
+<p>Base: <code>/api/v1</code>. JSON, <code>application/problem+json</code> for errors with <code>code</code>,
+<code>message</code>, <code>details[]</code>, <code>request_id</code>. Cursor pagination (<code>limit</code>, <code>cursor</code>) for
+lists; <code>?page</code> only for admin tables. All write endpoints accept
+<code>Idempotency-Key</code> where money/stock is involved.</p>
+<p>Public/store:</p>
+<pre><code class="language-text">GET    /store/products?query=&amp;category=&amp;collection=&amp;tag=&amp;min_price=&amp;max_price=&amp;available=
+GET    /store/products/:handle
+GET    /store/collections
+GET    /store/collections/:handle
+GET    /store/categories
+GET    /store/search?q=
+GET    /store/pages/:slug
+POST   /store/auth/otp/request
+POST   /store/auth/otp/verify
+POST   /store/auth/login | /logout
+GET    /store/account | /orders | /addresses
+POST   /store/cart
+GET    /store/cart/:token
+POST   /store/cart/:token/lines
+PATCH  /store/cart/:token/lines/:lineId
+DELETE /store/cart/:token/lines/:lineId
+POST   /store/cart/:token/discounts
+DELETE /store/cart/:token/discounts/:code
+POST   /store/checkout            (creates order + payment intent)
+POST   /store/checkout/verify     (Razorpay callback signature)
+GET    /store/orders/:token       (signed guest order token)
+</code></pre>
+<p>Admin (all permission-guarded):</p>
+<pre><code class="language-text">GET/POST/PATCH/DELETE  /admin/products, /admin/variants, /admin/collections
+POST                   /admin/products/import | /export
+GET/POST               /admin/inventory/adjustments
+GET                    /admin/inventory/ledger
+POST                   /admin/labels        (PDF label sheet)
+GET/POST               /admin/orders
+POST                   /admin/orders/:id/cancel | /fulfill | /refund | /notes
+GET/POST               /admin/discounts
+GET/POST               /admin/shipping/zones | /rates
+GET/POST               /admin/themes, /admin/themes/:id/versions
+POST                   /admin/themes/:id/versions/:vid/preview-link | /publish | /rollback
+GET/POST               /admin/themes/schedules
+POST                   /admin/settings/theme-kill-switch
+GET/POST               /admin/pages | /redirects | /menus
+GET                    /admin/reports/sales | /products | /tax | /inventory
+GET                    /admin/audit-log
+GET/POST               /admin/staff | /roles
+POST                   /admin/pos/sessions | /sales
+POST                   /admin/scan/lookup  | /scan/resolve
+POST                   /admin/ai/listing-drafts | /approve
+</code></pre>
+<p>Webhooks (raw body, signature verified, always 2xx after persistence):</p>
+<pre><code class="language-text">POST /webhooks/razorpay
+POST /webhooks/shipping/:provider
+</code></pre>
+<p>OpenAPI is generated from the zod DTOs at build time and served at
+<code>/api/v1/openapi.json</code> (Swagger UI in non-production only). The generated spec is
+committed to <code>docs/api/openapi.yaml</code> from Phase 1. The public API (Phase 4) is a
+separate <code>/api/public/v1</code> with API-key auth and its own versioning; it never
+exposes cost price, internal notes, or customer PII beyond the key's scopes.</p>
+<hr>
+<h2 id="8-theme-and-event-system">8. Theme and event system</h2>
+<p>The differentiator. A theme is a versioned <strong>data object</strong>, never user CSS/JS.</p>
+<h3 id="81-theme-pack-payload">8.1 Theme pack payload</h3>
+<p>Validated by zod, stored in <code>theme_versions</code>:</p>
+<pre><code class="language-ts">type ThemePack = {
+  tokens: {
+    light: TokenSet;               // colors, fonts (whitelisted), radius, spacing, shadows
+    dark: TokenSet;
+  };
+  icons: Record&lt;IconSlot, IconName&gt;;      // cart, wishlist, search, badge, close...
+  assets: {
+    logoLightFileId?: string;
+    logoDarkFileId?: string;
+    heroFileId?: string;
+    patternFileId?: string;
+    faviconFileId?: string;
+  };
+  animations: Array&lt;{
+    type: &quot;snowfall&quot; | &quot;confetti&quot; | &quot;leaves&quot; | &quot;sparkles&quot; | &quot;diya_glow&quot;
+        | &quot;marquee&quot; | &quot;countdown&quot;;
+    enabled: boolean;
+    params: Record&lt;string, string | number | boolean&gt;; // schema per type
+  }&gt;;
+  content: {
+    announcementBar?: { text: string; link?: string };
+    heroHeadline: string;
+    heroSubhead?: string;
+    promoBadges: Array&lt;{ text: string; link?: string }&gt;;
+    footerMessage?: string;
+  };
+  productCard: { style: &quot;grid&quot; | &quot;list&quot;; showRating: boolean };
+};
+</code></pre>
+<ul>
+<li>Colors are hex values; fonts come from a whitelist loaded with <code>next/font</code>.
+Tokens compile to CSS custom properties in a server-rendered <code>&lt;style&gt;</code> tag. No
+arbitrary CSS strings.</li>
+<li>Animations are components from a whitelisted registry, dynamically imported
+client-side with <code>ssr: false</code>. Each has a zod parameter schema and hard caps
+(particle count, speed, opacity). Mobile caps are lower. <code>prefers-reduced-motion</code>
+disables them entirely.</li>
+<li>Assets are <code>files</code> rows; only image MIME types, re-encoded by the worker.</li>
+<li>Content slots are plain text/links, sanitized, length-limited.</li>
+</ul>
+<h3 id="82-lifecycle">8.2 Lifecycle</h3>
+<p><code>draft → preview → published → archived</code>. Theme version payloads are immutable;
+only lifecycle status changes. Editing a published theme creates a new draft
+based on it. Rollback copies a prior version into a new published version
+(linear, auditable history). Duplicating a theme pack or a version creates a new
+theme/draft without changing the original.</p>
+<ul>
+<li><strong>Preview</strong>: admin requests a signed link
+(<code>HMAC(themeVersionId, userId, exp)</code>), opening the real storefront in an iframe
+at desktop/mobile widths. Middleware verifies, sets an HttpOnly <code>theme_preview</code>
+cookie (30 min), and redirects to strip the token from the URL. Responses are
+<code>no-store</code>, <code>Vary: Cookie</code>, <code>noindex</code>; normal visitors never see drafts.</li>
+<li><strong>Publish</strong>: explicit confirmation with a diff summary (tokens changed, assets,
+animations, content). Owner/manager only. Sets the version published, archives
+the previous published version, updates <code>settings.active_theme_version_id</code>,
+writes audit, revalidates the <code>theme</code> cache tag, and emits <code>theme.published</code>.</li>
+<li><strong>Schedule</strong>: start/end datetimes entered in IST, stored as <code>timestamptz</code>.
+An exclusion constraint blocks overlapping scheduled/active windows. A delayed
+job activates the window and a 5-minute reconciliation scheduler is the safety
+net. At end, the store reverts to the default theme unless another window began
+(overlaps are blocked, so it cannot). Calendar view lists windows.</li>
+<li><strong>Kill switch</strong>: <code>settings.theme_kill_switch</code> immediately disables all
+animations and optionally forces the default theme. Revalidation is synchronous
+with the settings write; a storefront request also checks a short-TTL cached
+flag, so the worst case is seconds. Signed previews respect the animation
+kill switch too.</li>
+</ul>
+<h3 id="83-performance-and-accessibility">8.3 Performance and accessibility</h3>
+<ul>
+<li>Theme JSON is cached at the edge/ISR; switching a theme does not add a DB query
+per request.</li>
+<li>Animation code is lazy-loaded and never blocks LCP; particle counts are capped
+(e.g. 40 mobile / 120 desktop) and paused when the tab is hidden or the section
+is off-screen.</li>
+<li>The editor computes WCAG AA contrast for critical pairs (body text, muted text,
+primary button, links). Publishing is blocked on a failing critical pair; the
+owner can override with an explicit reason, which is audited. Non-critical
+pairs warn only.</li>
+<li>Lighthouse mobile &gt;= 90 is a Phase 3 acceptance gate, measured on the seeded
+default theme with animations enabled and on a throttled profile.</li>
+<li>The editor has a live preview pane, token pickers, icon picker, animation
+sliders, &quot;compare with published&quot;, and a schedule calendar.</li>
+</ul>
+<h3 id="84-safety">8.4 Safety</h3>
+<ul>
+<li>No arbitrary JavaScript, no raw HTML in theme fields, no remote CSS.</li>
+<li>All theme writes are permission-guarded and audited; preview links are scoped,
+expiring, and single-admin.</li>
+<li>Publish/rollback/kill switch emit events and revalidate exactly one tag.</li>
+<li>A corrupted theme payload fails validation and the storefront falls back to the
+default published theme with an error log and alert.</li>
+</ul>
+<hr>
+<h2 id="9-qr-barcode-and-pos">9. QR, barcode, and POS</h2>
+<ul>
+<li><strong>Codes</strong>: QR payloads are signed opaque tokens
+(<code>v1:variant:&lt;id&gt;:&lt;sig&gt;</code> / <code>v1:unit:&lt;id&gt;:&lt;sig&gt;</code>), not raw enumerable URLs.
+Labels: per-SKU and per-unit, printable sheets with configurable sizes
+(38x25mm, 50x25mm, A4 grids), human-readable SKU/price/size, generated in the
+worker with <code>qrcode</code>/<code>bwip-js</code> and <code>@react-pdf/renderer</code>.</li>
+<li><strong>Scanner</strong>: <code>/admin/scan</code> PWA route. Uses <code>BarcodeDetector</code> when available,
+falls back to <code>@zxing/browser</code>; continuous scan, torch toggle, beep/haptic,
+manual code entry, and a clear error state. Camera frames never leave the
+device. Mutations require connectivity; an offline queue is out of scope.</li>
+<li><strong>Add by scan</strong>: scan EAN/UPC, call <code>BarcodeLookupProvider</code>, prefill title,
+brand, description, category, images. If unknown/outage, start a blank form.
+The only required human inputs are cost price, selling price, and quantity.
+Nothing is created until the admin saves.</li>
+<li><strong>Mini POS</strong>: open a session at a location, scan items into a sale, choose
+cash/UPI/manual, generate a GST invoice, deduct stock through the ledger,
+create an order with <code>source = pos</code>, print/email the invoice. Cash sessions
+reconcile expected vs counted cash. At launch, UPI is recorded with a reference
+and verified by the operator; Razorpay QR integration is a later enhancement.</li>
+<li><strong>Stock adjustment</strong>: scan variant/unit, choose reason, quantity, note; write
+one ledger row in a transaction with the level projection update. Damage/loss
+require a note.</li>
+<li><strong>Reconciliation</strong>: ledger sum vs <code>on_hand</code>; serialized variants also compare
+in-stock units. Drift alerts and an audited repair action (a new ledger row,
+never an edit).</li>
+</ul>
+<hr>
+<h2 id="10-ai-architecture">10. AI architecture</h2>
+<ul>
+<li>Server-side only. <code>AiProvider</code> interface; mock by default; model and prompt
+version recorded per generation.</li>
+<li>Feature flags per feature in <code>settings</code>: <code>ai.photo_to_listing</code>,
+<code>ai.semantic_search</code>, <code>ai.sales_insights</code>, <code>ai.support_chat</code>.</li>
+<li>Caching: <code>ai_generations</code> keyed by <code>(feature, model, prompt_version, input_hash)</code>; successful identical requests reuse the output.</li>
+<li>Cost caps: <code>ai_usage_daily</code> per feature, checked before the call; when the cap
+or provider is unavailable, the feature degrades to manual workflow (never
+blocks checkout, catalog, or admin).</li>
+<li>Human review: outputs are drafts. Publishing/using them requires an explicit
+admin action; <code>reviewed_by</code> and <code>applied_at</code> are recorded.</li>
+<li>Photo → listing: upload to a temp key, worker calls vision, validates the
+structured draft, stores it; admin edits and saves the product.</li>
+<li>Semantic search: embeddings per product in pgvector, hybrid with FTS and RRF;
+keyword fallback if embeddings are stale or the provider is down.</li>
+<li>Sales insights: deterministic SQL computes sales velocity, days of cover, and
+margin; the model only writes the explanation, and the underlying numbers are
+shown with every suggestion.</li>
+<li>Chatbot: retrieval over published products/policies only, strict refusal and
+handoff with the store contact. No order lookup unless the user is verified,
+and no promises about delivery dates.</li>
+<li>Optional background removal goes through the provider's API, never a local
+model, and keeps the original file.</li>
+</ul>
+<hr>
+<h2 id="11-testing-and-ci">11. Testing and CI</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Layer</th>
+<th>Tool</th>
+<th>What is covered</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Domain unit</td>
+<td>Vitest</td>
+<td>money, rounding, GST split, inclusive/exclusive, discount allocation/stacking, reservation state machine, order/payment state transitions, invoice totals</td>
+</tr>
+<tr>
+<td>API integration</td>
+<td>Vitest + Postgres/Redis (compose or Testcontainers)</td>
+<td>repositories, transactions, outbox, idempotency, RBAC guards, webhook fixtures, CSV import</td>
+</tr>
+<tr>
+<td>Contract</td>
+<td>Vitest</td>
+<td>provider adapters against mock and sandbox, webhook signatures, error mapping</td>
+</tr>
+<tr>
+<td>E2E</td>
+<td>Playwright</td>
+<td>guest checkout with mocked Razorpay, COD order, admin login/2FA, product create, stock adjust, POS sale, theme preview → publish → public view → rollback, schedule overlap</td>
+</tr>
+<tr>
+<td>Performance</td>
+<td>Lighthouse CI, k6 (Phase 6)</td>
+<td>mobile storefront &gt;= 90, checkout latency, 20 concurrent checkouts no oversell</td>
+</tr>
+<tr>
+<td>Docs</td>
+<td><code>node scripts/check-docs.mjs</code></td>
+<td>links resolve, table/event/permission names unique and consistent, feature status vocabulary</td>
+</tr>
+</tbody>
+</table></div>
+<p>CI (GitHub Actions): install → lint → typecheck → unit → integration (Postgres +
+Redis services) → build → e2e smoke → migration check (empty and previous dump)
+→ docs check. A PR cannot merge if any step fails. Husky runs lint-staged and the
+domain tests on commit (fast subset only; full suite in CI).</p>
+<p>Test data: deterministic factories with a fixed seed; no production data in
+tests. Payment webhook fixtures include duplicate, out-of-order, invalid
+signature, wrong amount, and unknown order.</p>
+<hr>
+<h2 id="12-hosting-and-operations">12. Hosting and operations</h2>
+<h3 id="121-vps-primary">12.1 VPS (primary)</h3>
+<ul>
+<li>Ubuntu LTS, Docker Engine + Compose plugin, 4 vCPU / 8 GB recommended (2/4
+works for launch with swap), 80 GB SSD, daily provider snapshot.</li>
+<li>Caddy terminates TLS (automatic certificates), sets HSTS, compression, body
+limits, and proxies <code>web</code>/<code>api</code>.</li>
+<li>Compose services: <code>caddy</code>, <code>web</code>, <code>api</code>, <code>worker</code>, <code>postgres</code>, <code>redis</code>,
+<code>minio</code> (or R2), plus one-off <code>migrate</code> and <code>seed</code> jobs. Redis is not exposed
+publicly; Postgres listens on the private network only.</li>
+<li>UFW (22/80/443), fail2ban, unattended security updates, Docker log rotation,
+no root SSH passwords, key-only access.</li>
+<li>Healthchecks on every service; Caddy returns 502 rather than a hanging request.</li>
+<li>Migrations run as a one-off job before the new containers take traffic;
+backward-compatible expand/contract only.</li>
+<li>Backups: nightly <code>pg_dump -Fc</code> encrypted and uploaded to R2 with 30-day
+retention + monthly retained copy; object storage versioning; a weekly restore
+drill into a scratch database that runs row-count and invoice-total checks.
+Documented RPO 24h, RTO 4h. The restore procedure is tested, not just written.</li>
+<li>Monitoring: external uptime check on <code>/healthz</code>, Sentry for exceptions, daily
+log review, disk/queue alerts. No Prometheus stack at launch.</li>
+<li>Deploy: <code>git pull</code>, build, <code>docker compose up -d</code>, run migrations; rolling
+restart is acceptable with seconds of 502s. A blue/green setup is overkill for
+one store.</li>
+</ul>
+<h3 id="122-vercel-managed-postgres-alternative-documented-only">12.2 Vercel + managed Postgres (alternative, documented only)</h3>
+<p><code>web</code> on Vercel, <code>api</code> and <code>worker</code> on a container host, Postgres with pgvector
+(Neon/Supabase), Upstash Redis, R2. Constraints: no local disk, queue workers
+must not be Vercel functions, cron for schedules/backups, and connection pooling
+for serverless. The codebase avoids local disk and in-process state so this port
+stays mostly configuration.</p>
+<h3 id="123-compliance-and-operations">12.3 Compliance and operations</h3>
+<ul>
+<li>GST invoice format reviewed by a CA before launch; invoice numbering and credit
+notes tested.</li>
+<li>Privacy policy, terms, returns, shipping, cookie consent, and a data
+export/delete path for customers.</li>
+<li>DLT registration for SMS and WhatsApp template approval are owner tasks with
+lead times; the store launches with email only if they are not ready.</li>
+<li>Razorpay KYC/activation is a lead-time item; the store can launch with COD
+while payment activation completes.</li>
+</ul>
+<hr>
+<h2 id="13-risks-and-mitigations">13. Risks and mitigations</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Risk</th>
+<th>Impact</th>
+<th>Mitigation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Scope is very large for one developer</td>
+<td>Phase slippage, half-built features</td>
+<td>Strict phase gates, Tier 3 gated, thin vertical slices, no speculative UI</td>
+</tr>
+<tr>
+<td>Custom commerce core takes longer than Medusa</td>
+<td>Delayed launch</td>
+<td>Reuse pure libraries, keep modules small, revisit D1 if Phase 1 slips &gt; 50%</td>
+</tr>
+<tr>
+<td>Razorpay activation/KYC delay</td>
+<td>No prepaid orders</td>
+<td>COD launch path, sandbox-tested integration, provider interface</td>
+</tr>
+<tr>
+<td>GST rules applied incorrectly</td>
+<td>Compliance and refunds</td>
+<td>One tested tax module, CA review, invoice fixtures, credit notes instead of edits</td>
+</tr>
+<tr>
+<td>Overselling under concurrency</td>
+<td>Bad customer experience</td>
+<td>Conditional reservation update, TTL, race tests, reconciliation</td>
+</tr>
+<tr>
+<td>Theme animations hurt performance</td>
+<td>Lighthouse/SEO failure</td>
+<td>Lazy load, caps, reduced motion, perf gate in Phase 3</td>
+</tr>
+<tr>
+<td>Barcode database misses Indian products</td>
+<td>Add-by-scan friction</td>
+<td>Manual fallback, cached lookups, provider not a hard dependency</td>
+</tr>
+<tr>
+<td>SMS DLT/WhatsApp approval delays</td>
+<td>No SMS at launch</td>
+<td>Email-only launch, console provider, interfaces ready</td>
+</tr>
+<tr>
+<td>Windows dev vs Linux prod drift</td>
+<td>&quot;Works on my machine&quot;</td>
+<td>Docker for DB/Redis and CI on Linux; no path/line-ending assumptions</td>
+</tr>
+<tr>
+<td>Single VPS failure</td>
+<td>Downtime/data loss</td>
+<td>Provider snapshots + nightly offsite dumps + tested restore</td>
+</tr>
+<tr>
+<td>Disk growth from media/PDFs</td>
+<td>VPS full</td>
+<td>R2/MinIO for objects; DB stores metadata; retention and size alerts</td>
+</tr>
+<tr>
+<td>Secret leakage</td>
+<td>Account takeover</td>
+<td>Env only, no secrets in repo, gitleaks in CI, least-privilege keys</td>
+</tr>
+<tr>
+<td>Admin compromise</td>
+<td>Refunds/data loss</td>
+<td>2FA, short sessions, permission granularity, audit, rate limits, no public admin</td>
+</tr>
+</tbody>
+</table></div>
+<hr>
+<h2 id="14-phase-plan-and-gates">14. Phase plan and gates</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Phase</th>
+<th>Delivers</th>
+<th>Gate</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>This document set, schema contract, decisions</td>
+<td>Owner review; schema objections resolved</td>
+</tr>
+<tr>
+<td>1</td>
+<td>Catalog, cart, checkout, Razorpay/COD, orders, customers, GST invoices, ledger write path, flat shipping, emails, owner admin + audit</td>
+<td>One-command compose up; checkout e2e with mocked and sandbox Razorpay; invoice PDF verified; tests green</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Ledger operations UI, QR/POS, discounts, zone/weight shipping rates, dashboard, staff roles</td>
+<td>No oversell test; ledger reconciliation; POS sale + invoice; roles/permissions tests</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Themes, preview/publish/schedule/rollback/kill switch, SEO, CMS</td>
+<td>Preview isolation test; publish/rollback e2e; schedule overlap blocked; Lighthouse &gt;= 90; AA contrast</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Tier 2: abandoned carts, reviews, wishlist, returns, POs, webhooks/API, feeds, analytics</td>
+<td>Public API contract; webhook retry tests; RMA flow e2e; feed validation</td>
+</tr>
+<tr>
+<td>5</td>
+<td>AI: photo listing, semantic search, insights, chatbot</td>
+<td>Cost caps; cache; human review; graceful degradation tests</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Hardening: security review, perf/load, deploy guide, backup/restore drill</td>
+<td>OWASP checklist; load test; restore drill output; production checklist</td>
+</tr>
+<tr>
+<td>7+</td>
+<td>Tier 3 only on request</td>
+<td>Separate scope and approval</td>
+</tr>
+</tbody>
+</table></div>
+<hr>
+<h2 id="15-definition-of-done-every-phase">15. Definition of done (every phase)</h2>
+<ol>
+<li><code>docker compose up</code> from a clean clone starts the stack with one command.</li>
+<li>Lint, typecheck, unit, integration, and e2e tests pass; output is shown.</li>
+<li>Migrations apply on an empty DB and on the previous phase's dump.</li>
+<li>Manual verification checklist is accurate and was actually walked.</li>
+<li>Known limitations and tech debt are listed honestly.</li>
+<li><code>FEATURES.md</code> is updated with statuses and reasons.</li>
+<li>No secret, generated artifact, or local-only file is committed.</li>
+</ol>
+
+      </article>
+      <footer class="page-footer">
+        <p>RareFinds · Phase 0 · Generated from the private source repository on 2026-12-08.</p>
+        <p><a href="https://acharyanandusaji.github.io/RareFinds-docs/">Documentation home</a></p>
+      </footer>
+    </main>
+
+    <nav class="page-toc" aria-label="On this page">
+      <p class="toc-title">On this page</p><ul><li class="toc-h2"><a href="#1-stack">1. Stack</a></li><li class="toc-h2"><a href="#2-system-shape">2. System shape</a></li><li class="toc-h2"><a href="#3-module-map">3. Module map</a></li><li class="toc-h2"><a href="#4-repository-layout">4. Repository layout</a></li><li class="toc-h2"><a href="#5-cross-cutting-rules">5. Cross-cutting rules</a></li><li class="toc-h3"><a href="#51-money">5.1 Money</a></li><li class="toc-h3"><a href="#52-rounding">5.2 Rounding</a></li><li class="toc-h3"><a href="#53-gst-engine">5.3 GST engine</a></li><li class="toc-h3"><a href="#54-discounts-and-pricing-pipeline">5.4 Discounts and pricing pipeline</a></li><li class="toc-h3"><a href="#55-inventory-ledger">5.5 Inventory ledger</a></li><li class="toc-h3"><a href="#56-event-bus-and-outbox">5.6 Event bus and outbox</a></li><li class="toc-h3"><a href="#57-idempotency">5.7 Idempotency</a></li><li class="toc-h3"><a href="#58-auth-sessions-rbac">5.8 Auth, sessions, RBAC</a></li><li class="toc-h3"><a href="#59-security-baseline-detailed-in-phase-6">5.9 Security baseline (detailed in Phase 6)</a></li><li class="toc-h3"><a href="#510-search-and-caching">5.10 Search and caching</a></li><li class="toc-h3"><a href="#511-i18n-currency-and-locations">5.11 i18n, currency, and locations</a></li><li class="toc-h3"><a href="#512-observability">5.12 Observability</a></li><li class="toc-h2"><a href="#6-database-schema">6. Database schema</a></li><li class="toc-h3"><a href="#61-conventions">6.1 Conventions</a></li><li class="toc-h3"><a href="#62-er-diagrams">6.2 ER diagrams</a></li><li class="toc-h3"><a href="#63-table-catalog">6.3 Table catalog</a></li><li class="toc-h3"><a href="#64-integrity-and-performance-rules">6.4 Integrity and performance rules</a></li><li class="toc-h3"><a href="#65-migrations">6.5 Migrations</a></li><li class="toc-h2"><a href="#7-api-surface">7. API surface</a></li><li class="toc-h2"><a href="#8-theme-and-event-system">8. Theme and event system</a></li><li class="toc-h3"><a href="#81-theme-pack-payload">8.1 Theme pack payload</a></li><li class="toc-h3"><a href="#82-lifecycle">8.2 Lifecycle</a></li><li class="toc-h3"><a href="#83-performance-and-accessibility">8.3 Performance and accessibility</a></li><li class="toc-h3"><a href="#84-safety">8.4 Safety</a></li><li class="toc-h2"><a href="#9-qr-barcode-and-pos">9. QR, barcode, and POS</a></li><li class="toc-h2"><a href="#10-ai-architecture">10. AI architecture</a></li><li class="toc-h2"><a href="#11-testing-and-ci">11. Testing and CI</a></li><li class="toc-h2"><a href="#12-hosting-and-operations">12. Hosting and operations</a></li><li class="toc-h3"><a href="#121-vps-primary">12.1 VPS (primary)</a></li><li class="toc-h3"><a href="#122-vercel-managed-postgres-alternative-documented-only">12.2 Vercel + managed Postgres (alternative, documented only)</a></li><li class="toc-h3"><a href="#123-compliance-and-operations">12.3 Compliance and operations</a></li><li class="toc-h2"><a href="#13-risks-and-mitigations">13. Risks and mitigations</a></li><li class="toc-h2"><a href="#14-phase-plan-and-gates">14. Phase plan and gates</a></li><li class="toc-h2"><a href="#15-definition-of-done-every-phase">15. Definition of done (every phase)</a></li></ul>
+    </nav>
+  </div>
+
+  <script src="assets/app.js" defer></script>
+  <script type="module">
+    const dark = window.matchMedia("(prefers-color-scheme: dark)");
+    try {
+      const { default: mermaid } = await import("https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs");
+      mermaid.initialize({
+        startOnLoad: false,
+        securityLevel: "strict",
+        theme: dark.matches ? "dark" : "default",
+        fontFamily: "ui-sans-serif, system-ui, sans-serif",
+      });
+      for (const node of document.querySelectorAll(".mermaid")) {
+        try {
+          await mermaid.run({ nodes: [node] });
+        } catch (error) {
+          node.setAttribute("data-mermaid-error", String(error?.message || error));
+          console.warn("Mermaid diagram failed; source text kept.", error);
+        }
+      }
+    } catch (error) {
+      console.warn("Mermaid failed to load; diagrams remain as source text.", error);
+    }
+  </script>
+</body>
+</html>

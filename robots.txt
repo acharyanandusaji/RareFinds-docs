@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://acharyanandusaji.github.io/RareFinds-docs/sitemap.xml

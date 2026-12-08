@@ -1,0 +1,778 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Permissions · RareFinds Docs</title>
+  <meta name="description" content="RareFinds Phase 0 engineering documentation: architecture, schema contract, decisions, events, permissions, and providers.">
+  <meta name="color-scheme" content="light dark">
+  <meta property="og:title" content="Permissions · RareFinds Docs">
+  <meta property="og:description" content="RareFinds Phase 0 engineering documentation.">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="topbar">
+    <button class="menu-button" type="button" aria-expanded="false" aria-controls="sidebar" aria-label="Toggle documentation navigation">
+      <span></span><span></span><span></span>
+    </button>
+    <a class="brand" href="index.html">
+      <span class="brand-mark" aria-hidden="true">RF</span>
+      <span class="brand-name">RareFinds</span>
+      <span class="brand-tag">docs</span>
+    </a>
+    <div class="top-actions">
+      <span class="phase-chip">Phase 0</span>
+      
+    </div>
+  </header>
+
+  <div class="backdrop" hidden></div>
+
+  <div class="shell">
+    <aside class="sidebar" id="sidebar">
+      <nav aria-label="Documentation">
+        <div class="nav-group"><p class="nav-title">Start</p><ul><li><a href="index.html">Overview</a></li>
+          <li><a href="changelog.html">Changelog</a></li></ul></div>
+        <div class="nav-group"><p class="nav-title">Contracts</p><ul><li><a href="architecture.html">Architecture</a></li>
+          <li><a href="features.html">Features</a></li>
+          <li><a href="decisions.html">Decisions</a></li>
+          <li><a href="events.html">Events</a></li>
+          <li><a href="permissions.html" aria-current="page">Permissions</a></li>
+          <li><a href="providers.html">Providers</a></li></ul></div>
+      </nav>
+      <p class="sidebar-note">Read-only engineering docs. No storefront, API, or payments are running.</p>
+    </aside>
+
+    <main id="content">
+      <div class="notice" role="note">
+        <strong>Phase 0 — documentation only.</strong>
+        The platform is not deployed here. GitHub Pages serves static HTML; the storefront, API, Postgres, and workers will run on the VPS described in the architecture.
+      </div>
+      <article class="prose">
+<h1 id="permissions">Permissions</h1>
+<p>Every admin mutation has a permission key, an audit-log entry, and a documented
+endpoint. Permissions are declared by each module's <code>permissions.ts</code> manifest and
+seeded into <code>role_permissions</code>; the guard checks the union of the user's roles.
+The <code>owner</code> role is a superadmin and implicitly has every key.</p>
+<p>Enforcement rules:</p>
+<ul>
+<li>Deny by default. A route with no <code>@RequirePermission</code> is a bug, not a public route.</li>
+<li>Storefront and customer routes never use staff permissions.</li>
+<li>Read keys do not imply write keys.</li>
+<li>Destructive or financially irreversible actions (<code>order:refund</code>, <code>invoice:cancel</code>,
+<code>theme:publish</code>, <code>theme:kill_switch</code>, <code>staff:manage</code>, <code>settings:manage</code>,
+<code>backup:run</code>) are owner/manager only and always audited.</li>
+<li>Permission changes take effect on the next request (roles cached for at most 60s,
+invalidated on role/user change).</li>
+<li>403 responses do not reveal whether the resource exists.</li>
+</ul>
+<p>Role defaults: <strong>Owner</strong> = all. <strong>Manager</strong> = operations lead, no staff/role/global
+settings/kill switch/backup. <strong>Staff</strong> = day-to-day catalog drafts, orders,
+fulfilment, stock adjustments. <strong>Read-only</strong> = every <code>:read</code> key plus reports,
+no mutations. <strong>POS</strong> = mini-POS only.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Key</th>
+<th>What it allows</th>
+<th style="text-align:center">Manager</th>
+<th style="text-align:center">Staff</th>
+<th style="text-align:center">Read-only</th>
+<th style="text-align:center">POS</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>product:read</code></td>
+<td>View products, variants, cost price</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+</tr>
+<tr>
+<td><code>product:create</code></td>
+<td>Create product drafts</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>product:update</code></td>
+<td>Edit products, variants, prices, media</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>product:delete</code></td>
+<td>Archive/delete products</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>product:publish</code></td>
+<td>Move products to active/published</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>collection:read</code></td>
+<td>View collections and rules</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>collection:manage</code></td>
+<td>Create/edit manual and automated collections</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>category:manage</code></td>
+<td>Manage the category tree</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>media:manage</code></td>
+<td>Upload, replace, delete media</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>catalog:import</code></td>
+<td>Run CSV product import</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>catalog:export</code></td>
+<td>Export catalog CSV</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>inventory:read</code></td>
+<td>View stock, ledger, units</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+</tr>
+<tr>
+<td><code>inventory:adjust</code></td>
+<td>Stock in/out/damage adjustments</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>inventory:transfer</code></td>
+<td>Transfer stock between locations</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>inventory:reconcile</code></td>
+<td>Run and resolve ledger reconciliation</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>location:manage</code></td>
+<td>Create/edit locations</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>unit:manage</code></td>
+<td>Register/retire serialized inventory units</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>label:print</code></td>
+<td>Generate QR/barcode label PDFs</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">yes</td>
+</tr>
+<tr>
+<td><code>order:read</code></td>
+<td>View orders, customers on orders, margins</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+</tr>
+<tr>
+<td><code>order:create</code></td>
+<td>Create draft/manual/POS orders</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">yes</td>
+</tr>
+<tr>
+<td><code>order:update</code></td>
+<td>Edit addresses, notes, tags, line changes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>order:cancel</code></td>
+<td>Cancel orders and release stock</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>order:fulfill</code></td>
+<td>Create fulfilments, pack, mark shipped</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>order:refund</code></td>
+<td>Issue full/partial refunds</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>order:note</code></td>
+<td>Add staff notes to the order timeline</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>order:export</code></td>
+<td>Export orders CSV</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>payment:read</code></td>
+<td>View payments and gateway events</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>payment:capture</code></td>
+<td>Manually capture an authorized payment</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>payment:reconcile</code></td>
+<td>Resolve gateway/settlement mismatches</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>customer:read</code></td>
+<td>View customer profiles and history</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+</tr>
+<tr>
+<td><code>customer:update</code></td>
+<td>Edit tags, notes, addresses</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>customer:delete</code></td>
+<td>Anonymize/delete a customer (GDPR)</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>customer:export</code></td>
+<td>Export customer data</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>discount:read</code></td>
+<td>View discount codes and redemptions</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+</tr>
+<tr>
+<td><code>discount:manage</code></td>
+<td>Create/edit discounts and stacking rules</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>shipping:read</code></td>
+<td>View zones, rates, shipments</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>shipping:manage</code></td>
+<td>Edit zones, rates, carrier config</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>shipment:create</code></td>
+<td>Create carrier shipment, print label</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>tax:read</code></td>
+<td>View GST rates, HSN map, tax settings</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>tax:manage</code></td>
+<td>Edit GST rates, HSN map, seller GSTIN</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>invoice:read</code></td>
+<td>View and download invoices/credit notes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>invoice:issue</code></td>
+<td>Manually issue or regenerate an invoice</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>invoice:cancel</code></td>
+<td>Cancel an invoice (with credit note rules)</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>credit_note:issue</code></td>
+<td>Issue a credit note</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>page:read</code></td>
+<td>View CMS pages and policies</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>page:manage</code></td>
+<td>Create/edit pages and policies</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>page:publish</code></td>
+<td>Publish/unpublish pages</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>redirect:manage</code></td>
+<td>Manage 301/302 redirects</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>menu:manage</code></td>
+<td>Manage navigation menus</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>blog:manage</code></td>
+<td>Manage blog posts (Phase 4)</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>theme:read</code></td>
+<td>View themes and version history</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>theme:edit</code></td>
+<td>Create/edit theme drafts, tokens, animations</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>theme:preview</code></td>
+<td>Generate signed preview links</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>theme:publish</code></td>
+<td>Publish a theme version</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>theme:schedule</code></td>
+<td>Schedule/cancel theme windows</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>theme:rollback</code></td>
+<td>Roll back to a previous version</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>theme:kill_switch</code></td>
+<td>Toggle global animation/default-theme kill switch</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>report:read</code></td>
+<td>View dashboard and analytics</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>report:export</code></td>
+<td>Export reports CSV</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>audit:read</code></td>
+<td>View audit log</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>staff:read</code></td>
+<td>View staff accounts and roles</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>staff:manage</code></td>
+<td>Invite/disable staff, reset 2FA</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>role:manage</code></td>
+<td>Create roles and assign permissions</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>settings:read</code></td>
+<td>View store/GST/feature settings</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>settings:manage</code></td>
+<td>Edit store, GST, checkout, feature settings</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>apikey:manage</code></td>
+<td>Create/revoke public API keys (Phase 4)</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>webhook:manage</code></td>
+<td>Manage outgoing webhooks (Phase 4)</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>pos:operate</code></td>
+<td>Record POS sales</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">yes</td>
+</tr>
+<tr>
+<td><code>pos:session_manage</code></td>
+<td>Open/close POS sessions, cash reconciliation</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">yes</td>
+</tr>
+<tr>
+<td><code>review:read</code></td>
+<td>View reviews</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>review:moderate</code></td>
+<td>Approve/reject reviews and replies</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>return:read</code></td>
+<td>View return/RMA requests</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>return:manage</code></td>
+<td>Approve/receive/close returns</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>ai:use</code></td>
+<td>Run AI drafting and assistant tools</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>ai:review</code></td>
+<td>Approve AI output into live content</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>ai:settings</code></td>
+<td>Change AI provider, caps, feature flags</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>job:read</code></td>
+<td>View queue and failed jobs</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>job:retry</code></td>
+<td>Retry/discard failed jobs</td>
+<td style="text-align:center">yes</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+<tr>
+<td><code>backup:run</code></td>
+<td>Trigger backup and restore drill</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+<td style="text-align:center">no</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="audit-log-contract">Audit log contract</h2>
+<p><code>audit_logs</code> is append-only (UPDATE/DELETE blocked by trigger). Each row stores:</p>
+<ul>
+<li><code>actor_type</code> / <code>actor_id</code> (staff, customer, system, webhook)</li>
+<li><code>action</code> (e.g. <code>order.refund</code>, <code>theme.publish</code>)</li>
+<li><code>entity_type</code> / <code>entity_id</code></li>
+<li><code>before_json</code> / <code>after_json</code> with secrets and full card data never present</li>
+<li><code>ip</code>, <code>user_agent</code>, <code>request_id</code>, <code>created_at</code></li>
+</ul>
+<p>Mutations that touch money, stock, invoices, permissions, themes, or published
+content are always audited. Failed permission checks are logged as security
+events, not audit mutations.</p>
+<h2 id="adding-a-permission">Adding a permission</h2>
+<ol>
+<li>Add the key to the module's <code>permissions.ts</code> and to this document.</li>
+<li>Add it to the role seed defaults (or explicitly none).</li>
+<li>Guard the route and add a permission test (403 for each role lacking it).</li>
+<li>The migration/seed that adds the key runs in the same release as the route.</li>
+</ol>
+
+      </article>
+      <footer class="page-footer">
+        <p>RareFinds · Phase 0 · Generated from the private source repository on 2026-12-08.</p>
+        <p><a href="https://acharyanandusaji.github.io/RareFinds-docs/">Documentation home</a></p>
+      </footer>
+    </main>
+
+    <nav class="page-toc" aria-label="On this page">
+      <p class="toc-title">On this page</p><ul><li class="toc-h2"><a href="#audit-log-contract">Audit log contract</a></li><li class="toc-h2"><a href="#adding-a-permission">Adding a permission</a></li></ul>
+    </nav>
+  </div>
+
+  <script src="assets/app.js" defer></script>
+  <script type="module">
+    const dark = window.matchMedia("(prefers-color-scheme: dark)");
+    try {
+      const { default: mermaid } = await import("https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs");
+      mermaid.initialize({
+        startOnLoad: false,
+        securityLevel: "strict",
+        theme: dark.matches ? "dark" : "default",
+        fontFamily: "ui-sans-serif, system-ui, sans-serif",
+      });
+      for (const node of document.querySelectorAll(".mermaid")) {
+        try {
+          await mermaid.run({ nodes: [node] });
+        } catch (error) {
+          node.setAttribute("data-mermaid-error", String(error?.message || error));
+          console.warn("Mermaid diagram failed; source text kept.", error);
+        }
+      }
+    } catch (error) {
+      console.warn("Mermaid failed to load; diagrams remain as source text.", error);
+    }
+  </script>
+</body>
+</html>

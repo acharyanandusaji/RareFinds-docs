@@ -1,0 +1,776 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Event catalog · RareFinds Docs</title>
+  <meta name="description" content="RareFinds Phase 0 engineering documentation: architecture, schema contract, decisions, events, permissions, and providers.">
+  <meta name="color-scheme" content="light dark">
+  <meta property="og:title" content="Event catalog · RareFinds Docs">
+  <meta property="og:description" content="RareFinds Phase 0 engineering documentation.">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="topbar">
+    <button class="menu-button" type="button" aria-expanded="false" aria-controls="sidebar" aria-label="Toggle documentation navigation">
+      <span></span><span></span><span></span>
+    </button>
+    <a class="brand" href="index.html">
+      <span class="brand-mark" aria-hidden="true">RF</span>
+      <span class="brand-name">RareFinds</span>
+      <span class="brand-tag">docs</span>
+    </a>
+    <div class="top-actions">
+      <span class="phase-chip">Phase 0</span>
+      
+    </div>
+  </header>
+
+  <div class="backdrop" hidden></div>
+
+  <div class="shell">
+    <aside class="sidebar" id="sidebar">
+      <nav aria-label="Documentation">
+        <div class="nav-group"><p class="nav-title">Start</p><ul><li><a href="index.html">Overview</a></li>
+          <li><a href="changelog.html">Changelog</a></li></ul></div>
+        <div class="nav-group"><p class="nav-title">Contracts</p><ul><li><a href="architecture.html">Architecture</a></li>
+          <li><a href="features.html">Features</a></li>
+          <li><a href="decisions.html">Decisions</a></li>
+          <li><a href="events.html" aria-current="page">Events</a></li>
+          <li><a href="permissions.html">Permissions</a></li>
+          <li><a href="providers.html">Providers</a></li></ul></div>
+      </nav>
+      <p class="sidebar-note">Read-only engineering docs. No storefront, API, or payments are running.</p>
+    </aside>
+
+    <main id="content">
+      <div class="notice" role="note">
+        <strong>Phase 0 — documentation only.</strong>
+        The platform is not deployed here. GitHub Pages serves static HTML; the storefront, API, Postgres, and workers will run on the VPS described in the architecture.
+      </div>
+      <article class="prose">
+<h1 id="event-catalog">Event catalog</h1>
+<p>Modules communicate through an internal event bus, never by calling each other's
+internals. The database is the source of truth: a domain transaction writes its
+state change <strong>and</strong> an <code>outbox_events</code> row atomically. A dispatcher claims
+outbox rows with <code>FOR UPDATE SKIP LOCKED</code>, enqueues BullMQ jobs, and marks them
+dispatched. Handlers subscribe by event name; emails, webhooks, analytics, feed
+regeneration, and search indexing are all subscribers.</p>
+<h2 id="envelope">Envelope</h2>
+<pre><code class="language-json">{
+  &quot;id&quot;: &quot;0190f2c1-7a2e-7d3b-9a10-2c5c2f5f9d11&quot;,
+  &quot;name&quot;: &quot;order.paid&quot;,
+  &quot;version&quot;: 1,
+  &quot;occurred_at&quot;: &quot;2026-12-08T09:31:22.145Z&quot;,
+  &quot;actor&quot;: { &quot;type&quot;: &quot;webhook&quot;, &quot;id&quot;: &quot;razorpay&quot; },
+  &quot;subject&quot;: { &quot;type&quot;: &quot;order&quot;, &quot;id&quot;: &quot;0190f2c1-...&quot; },
+  &quot;correlation_id&quot;: &quot;0190f2c1-...&quot;,
+  &quot;causation_id&quot;: &quot;0190f2c1-...&quot;,
+  &quot;payload&quot;: {}
+}
+</code></pre>
+<p>Delivery semantics:</p>
+<ul>
+<li><strong>At least once.</strong> Consumers must be idempotent; dedupe on <code>event.id</code> with a
+unique <code>(consumer, event_id)</code> marker table or by writing the handler's effect
+in a transaction with the marker.</li>
+<li><strong>No global ordering.</strong> Per-aggregate ordering is not guaranteed across
+retries. State machines use guards (&quot;only pending -&gt; paid&quot;), not event order.</li>
+<li><strong>Retries with backoff</strong>, max 8 attempts, then dead-letter with an alert and
+an admin-visible failed job (<code>job:read</code>, <code>job:retry</code>).</li>
+<li><strong>Versioned names.</strong> Breaking payload changes bump <code>version</code>; subscribers
+declare the versions they accept. Additive fields do not bump it.</li>
+<li><strong>No secrets in payloads.</strong> Payloads carry IDs and safe snapshots; handlers
+re-read sensitive data.</li>
+<li><strong>Outbox retention</strong>: dispatched rows kept 30 days, then archived.</li>
+</ul>
+<p>Naming: <code>&lt;domain&gt;.&lt;past_tense&gt;</code>.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Event</th>
+<th style="text-align:center">Phase</th>
+<th>Publisher</th>
+<th>Payload (key fields)</th>
+<th>Primary consumers</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>catalog.product.created</code></td>
+<td style="text-align:center">1</td>
+<td>catalog</td>
+<td>productId, status, handle</td>
+<td>search index, sitemap revalidate</td>
+</tr>
+<tr>
+<td><code>catalog.product.updated</code></td>
+<td style="text-align:center">1</td>
+<td>catalog</td>
+<td>productId, changedFields, variantIds</td>
+<td>search index, sitemap revalidate, cache purge</td>
+</tr>
+<tr>
+<td><code>catalog.product.published</code></td>
+<td style="text-align:center">1</td>
+<td>catalog</td>
+<td>productId, publishedAt</td>
+<td>sitemap, feeds, search index</td>
+</tr>
+<tr>
+<td><code>catalog.product.archived</code></td>
+<td style="text-align:center">1</td>
+<td>catalog</td>
+<td>productId, archivedAt</td>
+<td>sitemap, search index, redirect check</td>
+</tr>
+<tr>
+<td><code>catalog.variant.updated</code></td>
+<td style="text-align:center">1</td>
+<td>catalog</td>
+<td>variantId, productId, priceChanged, taxChanged</td>
+<td>feed rebuild, price cache purge</td>
+</tr>
+<tr>
+<td><code>catalog.collection.updated</code></td>
+<td style="text-align:center">1</td>
+<td>catalog</td>
+<td>collectionId, type</td>
+<td>collection cache purge</td>
+</tr>
+<tr>
+<td><code>catalog.import.completed</code></td>
+<td style="text-align:center">1</td>
+<td>catalog</td>
+<td>importId, created, updated, failed, reportKey</td>
+<td>admin notification, audit</td>
+</tr>
+<tr>
+<td><code>catalog.media.processed</code></td>
+<td style="text-align:center">1</td>
+<td>catalog</td>
+<td>fileId, variants, width, height</td>
+<td>product cache purge</td>
+</tr>
+<tr>
+<td><code>inventory.adjusted</code></td>
+<td style="text-align:center">1</td>
+<td>inventory</td>
+<td>variantId, locationId, delta, reason, ledgerId, afterQuantity</td>
+<td>low-stock check, unit reconciliation, audit</td>
+</tr>
+<tr>
+<td><code>inventory.low</code></td>
+<td style="text-align:center">2</td>
+<td>inventory</td>
+<td>variantId, locationId, available, threshold</td>
+<td>admin alert, restock suggestion</td>
+</tr>
+<tr>
+<td><code>inventory.out_of_stock</code></td>
+<td style="text-align:center">2</td>
+<td>inventory</td>
+<td>variantId, locationId</td>
+<td>storefront cache purge, back-in-stock list</td>
+</tr>
+<tr>
+<td><code>inventory.reconciled</code></td>
+<td style="text-align:center">2</td>
+<td>inventory</td>
+<td>variantId, locationId, ledgerQuantity, storedQuantity, drift</td>
+<td>admin alert, audit</td>
+</tr>
+<tr>
+<td><code>inventory.stock.reserved</code></td>
+<td style="text-align:center">1</td>
+<td>inventory</td>
+<td>reservationId, orderId, variantId, quantity, expiresAt</td>
+<td>checkout metrics</td>
+</tr>
+<tr>
+<td><code>inventory.reservation.released</code></td>
+<td style="text-align:center">1</td>
+<td>inventory</td>
+<td>reservationId, orderId, reason</td>
+<td>checkout recovery</td>
+</tr>
+<tr>
+<td><code>inventory.reservation.expired</code></td>
+<td style="text-align:center">1</td>
+<td>inventory</td>
+<td>reservationId, orderId</td>
+<td>abandoned-cart flow</td>
+</tr>
+<tr>
+<td><code>cart.created</code></td>
+<td style="text-align:center">1</td>
+<td>cart</td>
+<td>cartId, anonymousId, source</td>
+<td>analytics</td>
+</tr>
+<tr>
+<td><code>cart.updated</code></td>
+<td style="text-align:center">1</td>
+<td>cart</td>
+<td>cartId, itemCount, subtotalMinor, currency</td>
+<td>abandoned-cart scheduling</td>
+</tr>
+<tr>
+<td><code>cart.abandoned</code></td>
+<td style="text-align:center">4</td>
+<td>cart</td>
+<td>cartId, customerId, email, totalMinor, checkoutUrl</td>
+<td>recovery email/WhatsApp</td>
+</tr>
+<tr>
+<td><code>checkout.started</code></td>
+<td style="text-align:center">1</td>
+<td>checkout</td>
+<td>cartId, orderDraftId, paymentMethod</td>
+<td>funnel analytics</td>
+</tr>
+<tr>
+<td><code>checkout.completed</code></td>
+<td style="text-align:center">1</td>
+<td>checkout</td>
+<td>orderId, cartId, totalMinor</td>
+<td>funnel analytics, cache purge</td>
+</tr>
+<tr>
+<td><code>order.placed</code></td>
+<td style="text-align:center">1</td>
+<td>orders</td>
+<td>orderId, orderNumber, customerId, email, totalMinor, paymentMethod, source</td>
+<td>confirmation email, admin alert, audit, analytics</td>
+</tr>
+<tr>
+<td><code>order.paid</code></td>
+<td style="text-align:center">1</td>
+<td>orders</td>
+<td>orderId, paymentId, amountMinor, method</td>
+<td>invoice job, confirmation email, stock commit, analytics</td>
+</tr>
+<tr>
+<td><code>order.updated</code></td>
+<td style="text-align:center">1</td>
+<td>orders</td>
+<td>orderId, changedFields</td>
+<td>timeline, cache purge</td>
+</tr>
+<tr>
+<td><code>order.cancelled</code></td>
+<td style="text-align:center">1</td>
+<td>orders</td>
+<td>orderId, reason, actorId, refundRequired</td>
+<td>stock release, email, analytics</td>
+</tr>
+<tr>
+<td><code>order.fulfilled</code></td>
+<td style="text-align:center">1</td>
+<td>orders</td>
+<td>orderId, fulfillmentId, itemCount</td>
+<td>packing slip, email, analytics</td>
+</tr>
+<tr>
+<td><code>order.shipped</code></td>
+<td style="text-align:center">1</td>
+<td>orders</td>
+<td>orderId, fulfillmentId, carrier, awb, trackingUrl</td>
+<td>shipped email/SMS, analytics</td>
+</tr>
+<tr>
+<td><code>order.delivered</code></td>
+<td style="text-align:center">1</td>
+<td>orders</td>
+<td>orderId, fulfillmentId, deliveredAt</td>
+<td>delivered email, COD capture, review request</td>
+</tr>
+<tr>
+<td><code>order.refunded</code></td>
+<td style="text-align:center">1</td>
+<td>orders</td>
+<td>orderId, refundId, amountMinor, full</td>
+<td>credit note job, refund email, analytics</td>
+</tr>
+<tr>
+<td><code>order.note_added</code></td>
+<td style="text-align:center">1</td>
+<td>orders</td>
+<td>orderId, noteId, actorId, visibility</td>
+<td>timeline</td>
+</tr>
+<tr>
+<td><code>payment.authorized</code></td>
+<td style="text-align:center">1</td>
+<td>payments</td>
+<td>paymentId, orderId, provider, amountMinor</td>
+<td>order state projection</td>
+</tr>
+<tr>
+<td><code>payment.captured</code></td>
+<td style="text-align:center">1</td>
+<td>payments</td>
+<td>paymentId, orderId, provider, providerPaymentId, amountMinor</td>
+<td>order.paid workflow, invoice</td>
+</tr>
+<tr>
+<td><code>payment.failed</code></td>
+<td style="text-align:center">1</td>
+<td>payments</td>
+<td>paymentId, orderId, provider, reasonCode</td>
+<td>checkout recovery email, cart reopen</td>
+</tr>
+<tr>
+<td><code>payment.refunded</code></td>
+<td style="text-align:center">1</td>
+<td>payments</td>
+<td>paymentId, refundId, orderId, amountMinor</td>
+<td>order.refunded workflow</td>
+</tr>
+<tr>
+<td><code>payment.webhook.received</code></td>
+<td style="text-align:center">1</td>
+<td>payments</td>
+<td>provider, providerEventId, eventType, paymentId</td>
+<td>webhook audit</td>
+</tr>
+<tr>
+<td><code>payment.webhook.rejected</code></td>
+<td style="text-align:center">1</td>
+<td>payments</td>
+<td>provider, providerEventId, reason, ip</td>
+<td>security alert, audit</td>
+</tr>
+<tr>
+<td><code>invoice.issued</code></td>
+<td style="text-align:center">1</td>
+<td>invoicing</td>
+<td>invoiceId, orderId, invoiceNumber, grandTotalMinor, pdfKey</td>
+<td>email attachment, download link, audit</td>
+</tr>
+<tr>
+<td><code>invoice.cancelled</code></td>
+<td style="text-align:center">1</td>
+<td>invoicing</td>
+<td>invoiceId, orderId, reason, creditNoteId</td>
+<td>credit note, email, audit</td>
+</tr>
+<tr>
+<td><code>credit_note.issued</code></td>
+<td style="text-align:center">1</td>
+<td>invoicing</td>
+<td>creditNoteId, orderId, refundId, amountMinor, pdfKey</td>
+<td>refund email, audit</td>
+</tr>
+<tr>
+<td><code>customer.created</code></td>
+<td style="text-align:center">1</td>
+<td>customers</td>
+<td>customerId, source, emailVerified</td>
+<td>welcome email, analytics</td>
+</tr>
+<tr>
+<td><code>customer.updated</code></td>
+<td style="text-align:center">1</td>
+<td>customers</td>
+<td>customerId, changedFields</td>
+<td>cache purge</td>
+</tr>
+<tr>
+<td><code>customer.deleted</code></td>
+<td style="text-align:center">1</td>
+<td>customers</td>
+<td>customerId, anonymized</td>
+<td>analytics exclusion, audit</td>
+</tr>
+<tr>
+<td><code>discount.created</code></td>
+<td style="text-align:center">2</td>
+<td>discounts</td>
+<td>discountId, code, type, startsAt, endsAt</td>
+<td>cache purge</td>
+</tr>
+<tr>
+<td><code>discount.updated</code></td>
+<td style="text-align:center">2</td>
+<td>discounts</td>
+<td>discountId, changedFields</td>
+<td>cache purge</td>
+</tr>
+<tr>
+<td><code>discount.redeemed</code></td>
+<td style="text-align:center">2</td>
+<td>discounts</td>
+<td>discountId, orderId, customerId, amountMinor</td>
+<td>usage counters, analytics</td>
+</tr>
+<tr>
+<td><code>shipping.shipment.created</code></td>
+<td style="text-align:center">1</td>
+<td>shipping</td>
+<td>shipmentId, orderId, carrier, awb</td>
+<td>order.shipped workflow</td>
+</tr>
+<tr>
+<td><code>shipping.tracking.updated</code></td>
+<td style="text-align:center">1</td>
+<td>shipping</td>
+<td>shipmentId, awb, status, occurredAt</td>
+<td>order timeline, notifications</td>
+</tr>
+<tr>
+<td><code>theme.draft.created</code></td>
+<td style="text-align:center">3</td>
+<td>themes</td>
+<td>themeId, versionId, basedOnVersionId, actorId</td>
+<td>audit</td>
+</tr>
+<tr>
+<td><code>theme.preview.link_created</code></td>
+<td style="text-align:center">3</td>
+<td>themes</td>
+<td>themeId, versionId, actorId, expiresAt</td>
+<td>audit</td>
+</tr>
+<tr>
+<td><code>theme.published</code></td>
+<td style="text-align:center">3</td>
+<td>themes</td>
+<td>themeId, versionId, previousVersionId, scheduled</td>
+<td>storefront cache revalidate, audit, sitemap</td>
+</tr>
+<tr>
+<td><code>theme.scheduled</code></td>
+<td style="text-align:center">3</td>
+<td>themes</td>
+<td>scheduleId, themeVersionId, startsAt, endsAt</td>
+<td>calendar, audit</td>
+</tr>
+<tr>
+<td><code>theme.schedule.cancelled</code></td>
+<td style="text-align:center">3</td>
+<td>themes</td>
+<td>scheduleId, actorId, reason</td>
+<td>calendar, audit</td>
+</tr>
+<tr>
+<td><code>theme.rolled_back</code></td>
+<td style="text-align:center">3</td>
+<td>themes</td>
+<td>themeId, fromVersionId, toVersionId, newVersionId</td>
+<td>storefront revalidate, audit</td>
+</tr>
+<tr>
+<td><code>theme.kill_switch.enabled</code></td>
+<td style="text-align:center">3</td>
+<td>themes</td>
+<td>actorId, forceDefault</td>
+<td>storefront revalidate, audit, alert</td>
+</tr>
+<tr>
+<td><code>theme.kill_switch.disabled</code></td>
+<td style="text-align:center">3</td>
+<td>themes</td>
+<td>actorId</td>
+<td>storefront revalidate, audit</td>
+</tr>
+<tr>
+<td><code>content.page.published</code></td>
+<td style="text-align:center">3</td>
+<td>content</td>
+<td>pageId, slug, publishedAt</td>
+<td>sitemap, cache purge</td>
+</tr>
+<tr>
+<td><code>content.redirect.created</code></td>
+<td style="text-align:center">3</td>
+<td>content</td>
+<td>redirectId, fromPath, toPath, statusCode</td>
+<td>edge cache purge</td>
+</tr>
+<tr>
+<td><code>pos.session.opened</code></td>
+<td style="text-align:center">2</td>
+<td>pos</td>
+<td>sessionId, locationId, openedBy, openingCashMinor</td>
+<td>shift report</td>
+</tr>
+<tr>
+<td><code>pos.session.closed</code></td>
+<td style="text-align:center">2</td>
+<td>pos</td>
+<td>sessionId, expectedCashMinor, countedCashMinor, varianceMinor</td>
+<td>cash reconciliation, audit</td>
+</tr>
+<tr>
+<td><code>pos.sale.completed</code></td>
+<td style="text-align:center">2</td>
+<td>pos</td>
+<td>orderId, sessionId, paymentMethod, totalMinor</td>
+<td>invoice job, stock ledger, email (if customer)</td>
+</tr>
+<tr>
+<td><code>review.submitted</code></td>
+<td style="text-align:center">4</td>
+<td>reviews</td>
+<td>reviewId, productId, customerId, rating</td>
+<td>moderation queue</td>
+</tr>
+<tr>
+<td><code>review.approved</code></td>
+<td style="text-align:center">4</td>
+<td>reviews</td>
+<td>reviewId, productId, rating</td>
+<td>product cache purge, rating aggregate</td>
+</tr>
+<tr>
+<td><code>review.rejected</code></td>
+<td style="text-align:center">4</td>
+<td>reviews</td>
+<td>reviewId, reason</td>
+<td>customer email</td>
+</tr>
+<tr>
+<td><code>returns.requested</code></td>
+<td style="text-align:center">4</td>
+<td>returns</td>
+<td>returnId, orderId, reason, itemCount</td>
+<td>admin alert, customer email</td>
+</tr>
+<tr>
+<td><code>returns.approved</code></td>
+<td style="text-align:center">4</td>
+<td>returns</td>
+<td>returnId, orderId, instructions</td>
+<td>customer email, label job</td>
+</tr>
+<tr>
+<td><code>returns.received</code></td>
+<td style="text-align:center">4</td>
+<td>returns</td>
+<td>returnId, restockLines, damagedLines</td>
+<td>inventory ledger, refund eligibility</td>
+</tr>
+<tr>
+<td><code>returns.refunded</code></td>
+<td style="text-align:center">4</td>
+<td>returns</td>
+<td>returnId, orderId, refundId, amountMinor</td>
+<td>credit note, email</td>
+</tr>
+<tr>
+<td><code>back_in_stock.subscribed</code></td>
+<td style="text-align:center">4</td>
+<td>catalog</td>
+<td>variantId, email, customerId</td>
+<td>notification job</td>
+</tr>
+<tr>
+<td><code>back_in_stock.notified</code></td>
+<td style="text-align:center">4</td>
+<td>catalog</td>
+<td>variantId, subscriberCount</td>
+<td>analytics</td>
+</tr>
+<tr>
+<td><code>gift_card.issued</code></td>
+<td style="text-align:center">4</td>
+<td>giftcards</td>
+<td>giftCardId, amountMinor, expiresAt</td>
+<td>email</td>
+</tr>
+<tr>
+<td><code>store_credit.adjusted</code></td>
+<td style="text-align:center">4</td>
+<td>giftcards</td>
+<td>customerId, deltaMinor, reason, referenceId</td>
+<td>customer email, audit</td>
+</tr>
+<tr>
+<td><code>purchase_order.created</code></td>
+<td style="text-align:center">4</td>
+<td>purchasing</td>
+<td>purchaseOrderId, supplierId, totalMinor</td>
+<td>audit</td>
+</tr>
+<tr>
+<td><code>purchase_order.received</code></td>
+<td style="text-align:center">4</td>
+<td>purchasing</td>
+<td>purchaseOrderId, locationId, lines</td>
+<td>inventory.adjusted, audit</td>
+</tr>
+<tr>
+<td><code>webhook.delivery.failed</code></td>
+<td style="text-align:center">4</td>
+<td>integrations</td>
+<td>endpointId, deliveryId, eventName, attempts, lastError</td>
+<td>admin alert, retry UI</td>
+</tr>
+<tr>
+<td><code>feed.generated</code></td>
+<td style="text-align:center">4</td>
+<td>feeds</td>
+<td>feedType, fileKey, productCount, generatedAt</td>
+<td>admin notification, CDN publish</td>
+</tr>
+<tr>
+<td><code>ai.generation.requested</code></td>
+<td style="text-align:center">5</td>
+<td>ai</td>
+<td>generationId, feature, inputHash, actorId</td>
+<td>worker</td>
+</tr>
+<tr>
+<td><code>ai.generation.completed</code></td>
+<td style="text-align:center">5</td>
+<td>ai</td>
+<td>generationId, feature, outputKey, costMinor, latencyMs</td>
+<td>admin review queue</td>
+</tr>
+<tr>
+<td><code>ai.generation.failed</code></td>
+<td style="text-align:center">5</td>
+<td>ai</td>
+<td>generationId, feature, errorCode, retryable</td>
+<td>admin alert, fallback</td>
+</tr>
+<tr>
+<td><code>ai.listing.approved</code></td>
+<td style="text-align:center">5</td>
+<td>ai</td>
+<td>generationId, productId, actorId</td>
+<td>audit, product update</td>
+</tr>
+<tr>
+<td><code>job.failed</code></td>
+<td style="text-align:center">1</td>
+<td>platform</td>
+<td>queue, jobId, jobName, attempts, errorClass</td>
+<td>alerting, admin failed-jobs</td>
+</tr>
+<tr>
+<td><code>backup.completed</code></td>
+<td style="text-align:center">6</td>
+<td>platform</td>
+<td>backupId, sizeBytes, durationMs, destination</td>
+<td>ops alert, audit</td>
+</tr>
+<tr>
+<td><code>backup.restore_tested</code></td>
+<td style="text-align:center">6</td>
+<td>platform</td>
+<td>backupId, targetDatabase, verifiedAt, rowChecks</td>
+<td>ops report</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="consumers-and-side-effects">Consumers and side effects</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Consumer</th>
+<th>Subscribes to</th>
+<th>Side effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>notifications</code></td>
+<td>order.<em>, payment.failed, invoice.issued, customer.created, returns.</em></td>
+<td>Renders template, sends email/SMS/WhatsApp, records delivery</td>
+</tr>
+<tr>
+<td><code>invoicing</code></td>
+<td>order.paid, order.refunded, invoice.cancelled</td>
+<td>Creates invoice/credit note, renders PDF, stores file</td>
+</tr>
+<tr>
+<td><code>inventory</code></td>
+<td>order.placed, order.cancelled, returns.received, purchase_order.received</td>
+<td>Commits/releases reservations, writes ledger</td>
+</tr>
+<tr>
+<td><code>search</code></td>
+<td>catalog.*, inventory.out_of_stock</td>
+<td>Updates FTS/embeddings, purges cached listings</td>
+</tr>
+<tr>
+<td><code>themes</code></td>
+<td>theme.published, theme.kill_switch.*</td>
+<td>Revalidates storefront theme tag, rebuilds CSS variables</td>
+</tr>
+<tr>
+<td><code>analytics</code></td>
+<td>order.<em>, checkout.</em>, cart.<em>, payment.</em>, discount.redeemed</td>
+<td>Writes funnel/revenue facts, updates daily rollups</td>
+</tr>
+<tr>
+<td><code>integrations</code></td>
+<td>order.*, invoice.issued, theme.published</td>
+<td>Delivers outgoing webhooks and feeds with retries</td>
+</tr>
+<tr>
+<td><code>abandoned-carts</code></td>
+<td>cart.updated, checkout.started, order.placed</td>
+<td>Schedules and cancels recovery messages</td>
+</tr>
+<tr>
+<td><code>ai</code></td>
+<td>catalog.product.updated</td>
+<td>Queues embedding refresh when enabled</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="testing-requirements">Testing requirements</h2>
+<ul>
+<li>Unit: envelope validation, outbox claim/release, retry backoff, subscriber
+registration duplicates.</li>
+<li>Integration: a transaction rollback writes no outbox row; a duplicate dispatch
+does not produce duplicate side effects; a handler failure lands in the DLQ.</li>
+<li>Payment webhooks: duplicate event, out-of-order event, invalid signature,
+amount mismatch, unknown order — each has a fixture and a test.</li>
+<li>Theme: publish produces exactly one revalidation, schedule start/end produces a
+published and a reverted event, kill switch produces immediate invalidation.</li>
+</ul>
+
+      </article>
+      <footer class="page-footer">
+        <p>RareFinds · Phase 0 · Generated from the private source repository on 2026-12-08.</p>
+        <p><a href="https://acharyanandusaji.github.io/RareFinds-docs/">Documentation home</a></p>
+      </footer>
+    </main>
+
+    <nav class="page-toc" aria-label="On this page">
+      <p class="toc-title">On this page</p><ul><li class="toc-h2"><a href="#envelope">Envelope</a></li><li class="toc-h2"><a href="#consumers-and-side-effects">Consumers and side effects</a></li><li class="toc-h2"><a href="#testing-requirements">Testing requirements</a></li></ul>
+    </nav>
+  </div>
+
+  <script src="assets/app.js" defer></script>
+  <script type="module">
+    const dark = window.matchMedia("(prefers-color-scheme: dark)");
+    try {
+      const { default: mermaid } = await import("https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs");
+      mermaid.initialize({
+        startOnLoad: false,
+        securityLevel: "strict",
+        theme: dark.matches ? "dark" : "default",
+        fontFamily: "ui-sans-serif, system-ui, sans-serif",
+      });
+      for (const node of document.querySelectorAll(".mermaid")) {
+        try {
+          await mermaid.run({ nodes: [node] });
+        } catch (error) {
+          node.setAttribute("data-mermaid-error", String(error?.message || error));
+          console.warn("Mermaid diagram failed; source text kept.", error);
+        }
+      }
+    } catch (error) {
+      console.warn("Mermaid failed to load; diagrams remain as source text.", error);
+    }
+  </script>
+</body>
+</html>

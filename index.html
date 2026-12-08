@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RareFinds · RareFinds Docs</title>
+  <meta name="description" content="RareFinds Phase 0 engineering documentation: architecture, schema contract, decisions, events, permissions, and providers.">
+  <meta name="color-scheme" content="light dark">
+  <meta property="og:title" content="RareFinds · RareFinds Docs">
+  <meta property="og:description" content="RareFinds Phase 0 engineering documentation.">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="topbar">
+    <button class="menu-button" type="button" aria-expanded="false" aria-controls="sidebar" aria-label="Toggle documentation navigation">
+      <span></span><span></span><span></span>
+    </button>
+    <a class="brand" href="index.html">
+      <span class="brand-mark" aria-hidden="true">RF</span>
+      <span class="brand-name">RareFinds</span>
+      <span class="brand-tag">docs</span>
+    </a>
+    <div class="top-actions">
+      <span class="phase-chip">Phase 0</span>
+      
+    </div>
+  </header>
+
+  <div class="backdrop" hidden></div>
+
+  <div class="shell">
+    <aside class="sidebar" id="sidebar">
+      <nav aria-label="Documentation">
+        <div class="nav-group"><p class="nav-title">Start</p><ul><li><a href="index.html" aria-current="page">Overview</a></li>
+          <li><a href="changelog.html">Changelog</a></li></ul></div>
+        <div class="nav-group"><p class="nav-title">Contracts</p><ul><li><a href="architecture.html">Architecture</a></li>
+          <li><a href="features.html">Features</a></li>
+          <li><a href="decisions.html">Decisions</a></li>
+          <li><a href="events.html">Events</a></li>
+          <li><a href="permissions.html">Permissions</a></li>
+          <li><a href="providers.html">Providers</a></li></ul></div>
+      </nav>
+      <p class="sidebar-note">Read-only engineering docs. No storefront, API, or payments are running.</p>
+    </aside>
+
+    <main id="content">
+      <div class="notice" role="note">
+        <strong>Phase 0 — documentation only.</strong>
+        The platform is not deployed here. GitHub Pages serves static HTML; the storefront, API, Postgres, and workers will run on the VPS described in the architecture.
+      </div>
+      <article class="prose">
+<h1 id="rarefinds">RareFinds</h1>
+<p>India-first, self-hosted commerce platform for a solo reseller. One owner, one
+store, owned inventory, GST invoices, Razorpay/COD, QR/POS workflows, and a
+theme/event system that never publishes without an explicit preview and publish
+step.</p>
+<p><strong>Current status: Phase 0 — architecture complete, no application code yet.</strong>
+This repository currently contains the reviewed design (schema, modules, events,
+permissions, provider contracts) and local infrastructure definitions. Do not
+expect a running storefront until Phase 1.</p>
+<hr>
+<h2 id="read-this-first">Read this first</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Document</th>
+<th>What it contains</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="architecture.html">ARCHITECTURE.md</a></td>
+<td>Stack, module map, folder layout, data flows, full schema catalog, ER diagrams, theme/QR/POS/AI design, testing, hosting, risks</td>
+</tr>
+<tr>
+<td><a href="decisions.html">docs/DECISIONS.md</a></td>
+<td>Top 5 assumptions, the 3 owner decisions, internal decisions, open questions</td>
+</tr>
+<tr>
+<td><a href="features.html">FEATURES.md</a></td>
+<td>Shopify-parity tracker with honest statuses and out-of-scope reasons</td>
+</tr>
+<tr>
+<td><a href="events.html">docs/EVENTS.md</a></td>
+<td>Event envelope, delivery semantics, full event catalog</td>
+</tr>
+<tr>
+<td><a href="permissions.html">docs/PERMISSIONS.md</a></td>
+<td>Granular permission keys, role defaults, audit contract</td>
+</tr>
+<tr>
+<td><a href="providers.html">docs/PROVIDERS.md</a></td>
+<td>Payment/shipping/email/messaging/storage/lookup/AI interfaces, selected vs unverified providers</td>
+</tr>
+<tr>
+<td><a href="changelog.html">CHANGELOG.md</a></td>
+<td>What changed, by phase</td>
+</tr>
+</tbody>
+</table></div>
+<p>The three decisions that need your explicit confirmation before Phase 1:
+custom NestJS vs Medusa, GST/invoicing posture, and VPS vs serverless hosting.
+Defaults are applied and explained in <code>docs/DECISIONS.md</code>.</p>
+<p><strong>Read-only HTML version:</strong> <a href="https://acharyanandusaji.github.io/RareFinds-docs/">https://acharyanandusaji.github.io/RareFinds-docs/</a>
+(GitHub Pages, served from the public <code>acharyanandusaji/RareFinds-docs</code>
+repository). The source repository stays private; only the generated static
+HTML is published. The site renders these documents only; it is not the
+storefront and has no API, database, or payment processing.</p>
+<hr>
+<h2 id="repository-layout-planned">Repository layout (planned)</h2>
+<pre><code class="language-text">apps/
+  web/       Next.js storefront + /admin
+  api/       NestJS (Fastify) REST API
+  worker/    BullMQ jobs, schedules, PDFs, emails, AI
+packages/
+  db/        Drizzle schema, SQL migrations, seed
+  domain/    pure money/GST/discount/inventory/order logic
+  contracts/ zod schemas + OpenAPI + shared types
+  providers/ vendor interfaces, adapters, mocks
+  ui/        shared design system
+  config/    lint/ts/tailwind presets
+docs/        architecture contracts
+docs-site/   static documentation builder + publisher (GitHub Pages)
+scripts/     docs checker, backup/restore helpers
+docker/      Dockerfiles, Caddyfile
+.github/     CI workflows (added in Phase 1)
+</code></pre>
+<p>Nothing under <code>apps/</code> or <code>packages/</code> exists yet. The tree above is the Phase 1
+target, not a claim about current files.</p>
+<hr>
+<h2 id="prerequisites">Prerequisites</h2>
+<ul>
+<li>Node.js 22+ (Node 24 works for the docs checker)</li>
+<li>Docker Engine / Docker Desktop with Compose v2</li>
+<li>pnpm 9+ for the app phases (<code>corepack enable &amp;&amp; corepack prepare pnpm@latest --activate</code>)</li>
+<li>Git</li>
+</ul>
+<h2 id="phase-0-verification-the-commands-available-today">Phase 0 verification (the commands available today)</h2>
+<p>From the repository root:</p>
+<pre><code class="language-bash"># 1. Documentation integrity: links, schema tables, ER coverage, events,
+#    permissions, feature statuses, env keys.
+node scripts/check-docs.mjs
+
+# 2. Validate the local infrastructure compose file (works without the engine).
+docker compose config -q
+
+# 3. Build the read-only documentation site into _site/ (no server needed to build).
+npm install --prefix docs-site
+node docs-site/build.mjs
+
+# 4. Preview the built site locally.
+npx --yes serve _site -l 4173
+
+# 5. Publish the built site to the public docs-only repository.
+#    Requires authenticated git/gh; the source repo itself stays private.
+node docs-site/publish.mjs
+</code></pre>
+<p>To actually start local infrastructure (Postgres+pgvector, Redis, MinIO,
+Mailpit), Docker Desktop/Engine must be running:</p>
+<pre><code class="language-bash">docker compose up -d
+docker compose ps
+</code></pre>
+<blockquote>
+<p>Runtime startup was <strong>not</strong> executed in the environment where this phase was
+written because the Docker engine was not running. The compose file itself is
+validated; the images are standard upstream images. Application containers are
+added in Phase 1.</p>
+</blockquote>
+<p>Local endpoints after step 3:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Service</th>
+<th>Endpoint</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PostgreSQL (pgvector)</td>
+<td><code>localhost:5432</code>, db/user/pass from <code>.env</code> or compose defaults</td>
+</tr>
+<tr>
+<td>Redis</td>
+<td><code>localhost:6379</code></td>
+</tr>
+<tr>
+<td>MinIO API / console</td>
+<td><code>http://localhost:9000</code> / <code>http://localhost:9001</code></td>
+</tr>
+<tr>
+<td>Mailpit SMTP / inbox</td>
+<td><code>localhost:1025</code> / <code>http://localhost:8025</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>Stop infrastructure with <code>docker compose down</code>. Add <code>-v</code> only when you intend to
+delete local database/object data.</p>
+<blockquote>
+<p>Phase 1 will replace this with <code>docker compose up</code> starting the full stack
+(web, api, worker, migrate) after seeding. That command is not advertised as
+working yet.</p>
+</blockquote>
+<h2 id="environment">Environment</h2>
+<pre><code class="language-bash">cp .env.example .env
+</code></pre>
+<p>Generate the three secrets (Git Bash/WSL/macOS/Linux):</p>
+<pre><code class="language-bash">openssl rand -base64 48   # SESSION_SECRET
+openssl rand -base64 48   # PREVIEW_TOKEN_SECRET
+openssl rand -base64 32   # ENCRYPTION_KEY (32 bytes)
+</code></pre>
+<p>PowerShell equivalent:</p>
+<pre><code class="language-powershell">[Convert]::ToBase64String((1..48 | ForEach-Object { Get-Random -Maximum 256 }))
+</code></pre>
+<p>Never commit <code>.env</code>. The compose defaults for local Postgres/MinIO are
+deliberately weak and must not be reused in production. GSTIN, seller state,
+invoice prefixes, and theme settings live in the database <code>settings</code> table, not
+in env.</p>
+<hr>
+<h2 id="what-phase-0-delivers">What Phase 0 delivers</h2>
+<ul>
+<li>A stack decision with verified reasons (Medusa v2 uses MikroORM and has no
+official Razorpay provider; the brief requires Prisma/Drizzle and integer
+minor units).</li>
+<li>A modular-monolith boundary map where every module owns tables, routes, admin
+pages, permissions, and events.</li>
+<li>A Tier 1 schema contract (86 tables across all tiers) with ER diagrams,
+append-only ledger/audit rules, GST/rounding rules, and indexing strategy.</li>
+<li>A transactional outbox + BullMQ event design with at-least-once semantics and
+idempotent consumers.</li>
+<li>Razorpay/COD payment flows including duplicate and out-of-order webhooks.</li>
+<li>Theme-pack schema, preview tokens, publish/rollback/schedule, overlap
+prevention, kill switch, animation whitelist, contrast gate.</li>
+<li>QR/per-unit inventory, scan-to-add/POS/stock-adjust flows, and reconciliation.</li>
+<li>Provider interfaces with mocks and honest status for unselected vendors.</li>
+<li>A docs integrity checker (see below) and local infra compose.</li>
+</ul>
+<h2 id="testing-status">Testing status</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Suite</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Documentation integrity</td>
+<td>Available: <code>node scripts/check-docs.mjs</code></td>
+</tr>
+<tr>
+<td>Unit (money/tax/discount/stock)</td>
+<td>Not yet written (Phase 1)</td>
+</tr>
+<tr>
+<td>Integration (webhooks, RBAC, outbox)</td>
+<td>Not yet written (Phase 1)</td>
+</tr>
+<tr>
+<td>Playwright e2e</td>
+<td>Not yet written (Phase 1)</td>
+</tr>
+<tr>
+<td>Lighthouse</td>
+<td>Not yet measured (Phase 3 gate)</td>
+</tr>
+</tbody>
+</table></div>
+<p>No product behavior is claimed as working.</p>
+<h2 id="roadmap">Roadmap</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Phase</th>
+<th>Scope</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>Architecture (this)</td>
+</tr>
+<tr>
+<td>1</td>
+<td>Catalog, cart, checkout, Razorpay/COD, orders, customers, GST invoices, ledger write path, flat shipping, emails, owner admin + audit</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Ledger operations UI, QR/POS, discounts, zone/weight shipping rates, dashboard, staff roles</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Themes (preview/publish/schedule/rollback/kill switch), SEO, CMS</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Abandoned carts, reviews, wishlist, RMA, purchase orders, webhooks/API, feeds</td>
+</tr>
+<tr>
+<td>5</td>
+<td>AI listing drafts, semantic search, insights, grounded support chat</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Security/performance/load hardening, deploy guide, backup-restore drill</td>
+</tr>
+<tr>
+<td>7+</td>
+<td>Tier 3 only on request</td>
+</tr>
+</tbody>
+</table></div>
+<p>Each phase stops for review with: what was built, one-command run, manual
+checklist, test output, known limitations, and an updated <code>FEATURES.md</code>.</p>
+<h2 id="security-posture">Security posture</h2>
+<ul>
+<li>No card data ever touches this server (Razorpay Standard Checkout).</li>
+<li>Money is integer minor units; tax and rounding live in one tested module.</li>
+<li>Admin routes are permission-guarded, audited, and <code>noindex</code>; 2FA supported.</li>
+<li>Webhooks are signature-verified on raw bytes and are idempotent.</li>
+<li>Secrets are environment-only; local defaults are not production defaults.</li>
+<li>Full OWASP review, rate-limit tuning, CSP, and backup drill are Phase 6 gates.</li>
+</ul>
+<h2 id="license">License</h2>
+<p>No license has been chosen. Until the owner adds one, treat this repository as
+all rights reserved.</p>
+
+      </article>
+      <footer class="page-footer">
+        <p>RareFinds · Phase 0 · Generated from the private source repository on 2026-12-08.</p>
+        <p><a href="https://acharyanandusaji.github.io/RareFinds-docs/">Documentation home</a></p>
+      </footer>
+    </main>
+
+    <nav class="page-toc" aria-label="On this page">
+      <p class="toc-title">On this page</p><ul><li class="toc-h2"><a href="#read-this-first">Read this first</a></li><li class="toc-h2"><a href="#repository-layout-planned">Repository layout (planned)</a></li><li class="toc-h2"><a href="#prerequisites">Prerequisites</a></li><li class="toc-h2"><a href="#phase-0-verification-the-commands-available-today">Phase 0 verification (the commands available today)</a></li><li class="toc-h2"><a href="#environment">Environment</a></li><li class="toc-h2"><a href="#what-phase-0-delivers">What Phase 0 delivers</a></li><li class="toc-h2"><a href="#testing-status">Testing status</a></li><li class="toc-h2"><a href="#roadmap">Roadmap</a></li><li class="toc-h2"><a href="#security-posture">Security posture</a></li><li class="toc-h2"><a href="#license">License</a></li></ul>
+    </nav>
+  </div>
+
+  <script src="assets/app.js" defer></script>
+  <script type="module">
+    const dark = window.matchMedia("(prefers-color-scheme: dark)");
+    try {
+      const { default: mermaid } = await import("https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs");
+      mermaid.initialize({
+        startOnLoad: false,
+        securityLevel: "strict",
+        theme: dark.matches ? "dark" : "default",
+        fontFamily: "ui-sans-serif, system-ui, sans-serif",
+      });
+      for (const node of document.querySelectorAll(".mermaid")) {
+        try {
+          await mermaid.run({ nodes: [node] });
+        } catch (error) {
+          node.setAttribute("data-mermaid-error", String(error?.message || error));
+          console.warn("Mermaid diagram failed; source text kept.", error);
+        }
+      }
+    } catch (error) {
+      console.warn("Mermaid failed to load; diagrams remain as source text.", error);
+    }
+  </script>
+</body>
+</html>

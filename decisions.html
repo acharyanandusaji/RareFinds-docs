@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Decisions and assumptions · RareFinds Docs</title>
+  <meta name="description" content="RareFinds Phase 0 engineering documentation: architecture, schema contract, decisions, events, permissions, and providers.">
+  <meta name="color-scheme" content="light dark">
+  <meta property="og:title" content="Decisions and assumptions · RareFinds Docs">
+  <meta property="og:description" content="RareFinds Phase 0 engineering documentation.">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="topbar">
+    <button class="menu-button" type="button" aria-expanded="false" aria-controls="sidebar" aria-label="Toggle documentation navigation">
+      <span></span><span></span><span></span>
+    </button>
+    <a class="brand" href="index.html">
+      <span class="brand-mark" aria-hidden="true">RF</span>
+      <span class="brand-name">RareFinds</span>
+      <span class="brand-tag">docs</span>
+    </a>
+    <div class="top-actions">
+      <span class="phase-chip">Phase 0</span>
+      
+    </div>
+  </header>
+
+  <div class="backdrop" hidden></div>
+
+  <div class="shell">
+    <aside class="sidebar" id="sidebar">
+      <nav aria-label="Documentation">
+        <div class="nav-group"><p class="nav-title">Start</p><ul><li><a href="index.html">Overview</a></li>
+          <li><a href="changelog.html">Changelog</a></li></ul></div>
+        <div class="nav-group"><p class="nav-title">Contracts</p><ul><li><a href="architecture.html">Architecture</a></li>
+          <li><a href="features.html">Features</a></li>
+          <li><a href="decisions.html" aria-current="page">Decisions</a></li>
+          <li><a href="events.html">Events</a></li>
+          <li><a href="permissions.html">Permissions</a></li>
+          <li><a href="providers.html">Providers</a></li></ul></div>
+      </nav>
+      <p class="sidebar-note">Read-only engineering docs. No storefront, API, or payments are running.</p>
+    </aside>
+
+    <main id="content">
+      <div class="notice" role="note">
+        <strong>Phase 0 — documentation only.</strong>
+        The platform is not deployed here. GitHub Pages serves static HTML; the storefront, API, Postgres, and workers will run on the VPS described in the architecture.
+      </div>
+      <article class="prose">
+<h1 id="decisions-and-assumptions">Decisions and assumptions</h1>
+<p>Status: Phase 0. These are the assumptions the architecture is built on and the
+three decisions the owner should confirm personally. Each has a default so that
+Phase 1 can start immediately; changing one later is possible but has the stated
+cost.</p>
+<hr>
+<h2 id="top-5-assumptions">Top 5 assumptions</h2>
+<p>These are treated as true until the owner says otherwise. Each is cheap to
+verify and expensive to discover late, so they are listed first.</p>
+<h3 id="a1-one-seller-one-gstin-one-dispatch-location-at-launch">A1. One seller, one GSTIN, one dispatch location at launch</h3>
+<p>RareFinds is a single legal entity selling its own owned stock. There is no
+multi-vendor marketplace, no consignment, and no dropshipping. One default
+warehouse dispatches orders. The schema supports multiple <code>locations</code>, and
+inventory is modelled per location from day one, but the admin UI exposes one
+location until multi-location ships in Tier 2.</p>
+<p>Why: multi-vendor changes order splitting, payouts, tax invoicing, and
+permissions. Adding it later would be a data-model rewrite. Single-seller with
+multi-location is additive.</p>
+<h3 id="a2-gst-registered-gst-inclusive-displayed-prices-no-assumed-input-tax-credit">A2. GST-registered, GST-inclusive displayed prices, no assumed input tax credit</h3>
+<ul>
+<li>The store is GST-registered and issues GST tax invoices with the seller GSTIN.</li>
+<li>Catalogue prices are displayed <strong>inclusive of GST</strong>, which is the Indian retail
+norm. The tax engine backs tax out of the inclusive price.</li>
+<li>GST rate and HSN code are set per variant, snapshot onto order lines at
+checkout, and never recomputed from the current catalogue when viewing old
+orders.</li>
+<li>Purchases are often made from physical retail stores. Unless a purchase
+invoice with the seller's GSTIN is recorded, the platform does <strong>not</strong> assume
+input tax credit. Margin reporting uses the manually entered cost price and
+labels it &quot;cost before ITC&quot;. Purchase orders and supplier invoices (Tier 2)
+can later record ITC explicitly.</li>
+<li>Intra-state supply (seller state == place of supply) splits into CGST + SGST;
+inter-state supply uses IGST. Place of supply is the shipping address state;
+a buyer GSTIN, when present, is printed on the invoice.</li>
+</ul>
+<p>Why: this is the most common Indian D2C configuration. The opposite choices
+(tax-exclusive pricing, ITC-inclusive margin) would change every price shown,
+every invoice, and the dashboard's profit number.</p>
+<h3 id="a3-year-1-scale-fits-one-small-vps">A3. Year-1 scale fits one small VPS</h3>
+<p>Planning envelope: &lt;= 5,000 SKUs, &lt;= 50 variants per product, &lt;= 10,000 orders
+per month, &lt;= 20 concurrent checkouts, &lt;= 50 GB of product media. A single
+4 vCPU / 8 GB VPS (or 2 vCPU / 4 GB with object storage) is sufficient. No
+Elasticsearch, no Kubernetes, no Kafka, no separate read replica.</p>
+<p>Why: the architecture can be scaled out later (stateless web/api/worker,
+Postgres + Redis are the only stateful services), but pre-building for
+marketplace scale would add operational cost and failure modes a solo operator
+does not need.</p>
+<h3 id="a4-b2c-english-first-inr-first-guest-checkout">A4. B2C, English-first, INR-first, guest checkout</h3>
+<p>Customers are consumers in India. Guest checkout is allowed and is the default;
+accounts are optional. Login is email OTP first, password optional. The
+storefront ships in English with <code>en-IN</code> formatting, INR only. The schema carries
+<code>locale</code>, <code>currency</code>, <code>presentment_currency</code>, and a <code>translations</code> table so that
+Hindi and multi-currency can ship later without a migration of existing rows.</p>
+<p>Why: forcing account creation reduces conversion; multi-language UI without
+translated content is worse than English-only. Both are reversible additions.</p>
+<h3 id="a5-owned-inventory-manual-cost-entry-cod-is-a-first-class-payment-method">A5. Owned inventory, manual cost entry, COD is a first-class payment method</h3>
+<p>All stock is bought, received, and resold. Adding a product by barcode asks only
+for cost price, selling price, and quantity, plus whatever the lookup provider
+returned. There is no supplier invoice ingestion at launch. Cash-on-delivery is a
+real payment method with its own state (<code>pending</code> until collected), not a hack on
+top of the card flow. Shipping carriers are stubbed behind an interface until a
+Shiprocket/Delhivery account exists.</p>
+<p>Why: this matches the stated business (&quot;buy from market, add to website&quot;) and
+avoids pretending integrations exist before accounts and credentials do.</p>
+<hr>
+<h2 id="three-decisions-for-the-owner">Three decisions for the owner</h2>
+<h3 id="d1-backend-platform-custom-nestjs-modular-monolith-not-medusa-v2">D1. Backend platform: custom NestJS modular monolith, not Medusa v2</h3>
+<p><strong>Recommendation: custom NestJS + Drizzle modular monolith.</strong> Default applied in
+this architecture.</p>
+<p>What I verified (not assumed):</p>
+<ul>
+<li>Medusa v2 uses its own DML on top of <strong>MikroORM</strong> for data models and
+migrations (Medusa docs: &quot;Medusa now uses MikroORM&quot;; DML is &quot;a layer on top of
+MikroORM&quot;). It does not use Prisma or Drizzle. The brief says &quot;ORM: Prisma or
+Drizzle&quot;. Using Medusa would require dropping or bending that constraint, and
+Medusa owns the core schema.</li>
+<li>Medusa v2 has <strong>no official Razorpay provider</strong>. The v1 plugin was not ported;
+community v2 packages exist but one is archived and the maintained one has
+documented untested capture/refund paths. A production Razorpay provider would
+be custom work either way.</li>
+<li>Medusa's core money and promotion model is built around its own pricing
+primitives and workflows. The brief requires every money value as integer
+minor units with a single tested GST/rounding module; adopting Medusa would
+mean either bending that rule or maintaining a parallel money/tax layer and
+reconciling two sources of truth.</li>
+<li>The differentiating requirements here are <strong>not</strong> commodity commerce CRUD:
+append-only inventory ledger with per-item QR, GST invoice/credit-note engine,
+theme versioning with preview/publish/schedule/kill switch, mini-POS, AI
+listing drafts. These need first-class tables and admin UX. In Medusa they
+become custom modules + linked tables + admin widgets around a core that still
+owns carts, orders, and payments.</li>
+</ul>
+<p>Cost of this choice: we build cart, checkout, order state machine, discounts,
+and fulfilment ourselves. Estimate: Phase 1 is larger than it would be on Medusa.
+Benefit: one schema, one migration system, one money representation, one admin,
+and no upstream upgrade conflict for the features that make the store different.</p>
+<p>Revisit trigger: if Phase 1 core commerce slips by more than ~50% because of
+undifferentiated plumbing, pause and re-evaluate buying commerce core. The
+provider interfaces, event bus, and module boundaries keep that pivot contained
+(but it is not free).</p>
+<h3 id="d2-gst-and-invoicing-posture">D2. GST and invoicing posture</h3>
+<p><strong>Recommendation: registered seller, inclusive pricing, invoice on payment
+capture for prepaid and on dispatch for COD, credit notes for refunds, no ITC in
+margin until purchase invoices are captured.</strong> Default applied.</p>
+<p>Sub-choices the owner must confirm:</p>
+<ol>
+<li>Are you GST-registered now, and in which state? (Needed for CGST/SGST vs
+IGST and the invoice header. Phase 1 seeds this in settings, so it is a
+configuration change, not a migration.)</li>
+<li>Are your market purchases accompanied by GST invoices? If often not, margin
+is &quot;cost before ITC&quot; and the dashboard must say so. If yes, Tier 2 purchase
+orders should record tax credit.</li>
+<li>Is annual turnover expected to cross the e-invoicing threshold? If yes, IRN
+generation via the IRP becomes a Phase 6+ integration, not something to
+retrofit silently.</li>
+</ol>
+<p>Why this is expensive to undo: invoice numbering, credit-note linkage, and the
+tax snapshot columns on order lines depend on when the tax point occurs. Changing
+&quot;invoice at capture&quot; to &quot;invoice at placement&quot; later creates a discontinuity in
+the invoice sequence and reports.</p>
+<h3 id="d3-hosting-shape-vps-first-serverless-later-only-as-a-port">D3. Hosting shape: VPS first, serverless later only as a port</h3>
+<p><strong>Recommendation: one VPS with Docker Compose (Caddy, web, api, worker,
+Postgres+pgvector, Redis, MinIO or R2), backups to R2.</strong> Default applied.</p>
+<p>Why: BullMQ workers, Chromium-free PDF rendering, <code>sharp</code> image processing, and
+nightly <code>pg_dump</code> all want a long-running Linux host. On Vercel, every one of
+those needs a second platform (queue + worker + cron), and local MinIO no longer
+mirrors production. The brief lists VPS as the primary target and Vercel +
+managed Postgres as the alternative, so VPS is the lower-risk default.</p>
+<p>Vercel path (documented, not built): Next.js storefront on Vercel, NestJS API on
+a container host (Fly/Railway/Render), managed Postgres (Neon/Supabase) with
+pgvector, Upstash Redis, R2 storage, and the worker on the container host. The
+code must therefore never assume it can write to local disk or hold in-process
+state.</p>
+<p>Revisit trigger: if VPS operations become a burden (security patching, uptime),
+the port is mostly environment variable and queue-host changes. It is not a
+rewrite.</p>
+<hr>
+<h2 id="internal-decisions-mine-stated-for-the-record">Internal decisions (mine, stated for the record)</h2>
+<p>These were not escalated because they are cheap to reverse or are implementation
+detail:</p>
+<ul>
+<li><strong>Drizzle ORM</strong>, not Prisma. The schema needs exclusion constraints (theme
+schedule overlap), partial/expression indexes, generated <code>tsvector</code>, pgvector
+columns, and append-only triggers. Drizzle keeps migrations as readable SQL
+and avoids shipping a query engine binary to a small VPS. Type safety comes
+from inferred types.</li>
+<li><strong>NestJS on Fastify</strong> for the API, separate BullMQ worker process. Not
+Next.js route handlers as the backend: checkout, webhooks, and admin need
+long-running workers, transaction control, and a stable REST surface.</li>
+<li><strong>One Next.js app</strong> containing storefront and <code>/admin</code> (route groups), not two
+deployments. Faster to operate solo; admin routes are code-split, <code>noindex</code>,
+and get a stricter CSP.</li>
+<li><strong>Razorpay Standard Checkout</strong>, server-created Razorpay Orders, server-side
+signature verification and webhooks. No card data touches our servers.</li>
+<li><strong>Email via provider interface</strong> (Resend default in production, console in
+dev), <strong>SMS/WhatsApp via MSG91/Meta Cloud API interfaces</strong> with console mocks.
+DLT registration is an owner ops task for SMS.</li>
+<li><strong>Postgres full-text search + <code>pg_trgm</code></strong> at launch; pgvector semantic search
+in Phase 5. No separate search cluster.</li>
+<li><strong>PDFs via <code>@react-pdf/renderer</code></strong> in the worker (no Chromium), <code>qrcode</code> and
+<code>bwip-js</code> for labels. Fonts embedded (Noto Sans supports the rupee sign).</li>
+<li><strong>Inventory ledger write path in Phase 1, operations UI in Phase 2.</strong> Every
+stock change from checkout, cancellation, or manual adjustment writes an
+<code>inventory_ledger</code> row in the same transaction as the level projection from the
+first release. Phase 2 adds the ledger browser, QR/units, POS, and daily
+reconciliation. This avoids retrofitting stock history: a Phase 1 that only
+updated <code>inventory_levels</code> would have no auditable past to reconcile against.</li>
+<li><strong>Opaque server-side sessions</strong>, hashed in the DB, not JWTs, so admin access
+can be revoked instantly.</li>
+<li><strong>Single tenant.</strong> One store per deployment. Multi-store is not a goal and
+would add a tenant key to every table and query.</li>
+</ul>
+<hr>
+<h2 id="open-questions-non-blocking-for-phase-01-start">Open questions (non-blocking for Phase 0/1 start)</h2>
+<p>Answers can arrive during Phase 1; defaults are shown.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>Question</th>
+<th>Default until answered</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Legal name, GSTIN, seller state, invoice address</td>
+<td>Seeded as demo values; must be replaced before real invoices</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Invoice number prefix and starting number</td>
+<td><code>INV/&lt;FY&gt;/000001</code>, reset each fiscal year</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Do you have a Razorpay account and is it activated?</td>
+<td>Sandbox keys in dev; live keys required for launch</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Shiprocket or Delhivery? Existing account?</td>
+<td>Stub provider; manual tracking numbers</td>
+</tr>
+<tr>
+<td>5</td>
+<td>COD available? Pincode restrictions?</td>
+<td>COD on, prepaid-only pincodes configurable</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Is SMS/WhatsApp required at launch, or is email enough?</td>
+<td>Email only; WhatsApp interface present but disabled</td>
+</tr>
+<tr>
+<td>7</td>
+<td>Return window and who pays return shipping?</td>
+<td>7 days, customer pays unless defective; editable policy page</td>
+</tr>
+<tr>
+<td>8</td>
+<td>Do you want Hindi storefront at launch?</td>
+<td>No; schema ready, UI later</td>
+</tr>
+<tr>
+<td>9</td>
+<td>Product photography: phone photos acceptable?</td>
+<td>Yes; AI cleanup optional in Phase 5</td>
+</tr>
+<tr>
+<td>10</td>
+<td>Is admin 2FA mandatory for all staff?</td>
+<td>Optional, recommended; enforced for owner in Phase 6</td>
+</tr>
+<tr>
+<td>11</td>
+<td>Domain and transactional email domain/DNS access</td>
+<td><code>localhost</code> in dev; owner supplies before deploy</td>
+</tr>
+<tr>
+<td>12</td>
+<td>Expected SKU count in first 3 months</td>
+<td>&lt; 1,000; drives CSV import and label printing tests</td>
+</tr>
+</tbody>
+</table></div>
+
+      </article>
+      <footer class="page-footer">
+        <p>RareFinds · Phase 0 · Generated from the private source repository on 2026-12-08.</p>
+        <p><a href="https://acharyanandusaji.github.io/RareFinds-docs/">Documentation home</a></p>
+      </footer>
+    </main>
+
+    <nav class="page-toc" aria-label="On this page">
+      <p class="toc-title">On this page</p><ul><li class="toc-h2"><a href="#top-5-assumptions">Top 5 assumptions</a></li><li class="toc-h3"><a href="#a1-one-seller-one-gstin-one-dispatch-location-at-launch">A1. One seller, one GSTIN, one dispatch location at launch</a></li><li class="toc-h3"><a href="#a2-gst-registered-gst-inclusive-displayed-prices-no-assumed-input-tax-credit">A2. GST-registered, GST-inclusive displayed prices, no assumed input tax credit</a></li><li class="toc-h3"><a href="#a3-year-1-scale-fits-one-small-vps">A3. Year-1 scale fits one small VPS</a></li><li class="toc-h3"><a href="#a4-b2c-english-first-inr-first-guest-checkout">A4. B2C, English-first, INR-first, guest checkout</a></li><li class="toc-h3"><a href="#a5-owned-inventory-manual-cost-entry-cod-is-a-first-class-payment-method">A5. Owned inventory, manual cost entry, COD is a first-class payment method</a></li><li class="toc-h2"><a href="#three-decisions-for-the-owner">Three decisions for the owner</a></li><li class="toc-h3"><a href="#d1-backend-platform-custom-nestjs-modular-monolith-not-medusa-v2">D1. Backend platform: custom NestJS modular monolith, not Medusa v2</a></li><li class="toc-h3"><a href="#d2-gst-and-invoicing-posture">D2. GST and invoicing posture</a></li><li class="toc-h3"><a href="#d3-hosting-shape-vps-first-serverless-later-only-as-a-port">D3. Hosting shape: VPS first, serverless later only as a port</a></li><li class="toc-h2"><a href="#internal-decisions-mine-stated-for-the-record">Internal decisions (mine, stated for the record)</a></li><li class="toc-h2"><a href="#open-questions-non-blocking-for-phase-01-start">Open questions (non-blocking for Phase 0/1 start)</a></li></ul>
+    </nav>
+  </div>
+
+  <script src="assets/app.js" defer></script>
+  <script type="module">
+    const dark = window.matchMedia("(prefers-color-scheme: dark)");
+    try {
+      const { default: mermaid } = await import("https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs");
+      mermaid.initialize({
+        startOnLoad: false,
+        securityLevel: "strict",
+        theme: dark.matches ? "dark" : "default",
+        fontFamily: "ui-sans-serif, system-ui, sans-serif",
+      });
+      for (const node of document.querySelectorAll(".mermaid")) {
+        try {
+          await mermaid.run({ nodes: [node] });
+        } catch (error) {
+          node.setAttribute("data-mermaid-error", String(error?.message || error));
+          console.warn("Mermaid diagram failed; source text kept.", error);
+        }
+      }
+    } catch (error) {
+      console.warn("Mermaid failed to load; diagrams remain as source text.", error);
+    }
+  </script>
+</body>
+</html>

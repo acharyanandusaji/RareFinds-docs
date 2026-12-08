@@ -1,0 +1,553 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Provider interfaces · RareFinds Docs</title>
+  <meta name="description" content="RareFinds Phase 0 engineering documentation: architecture, schema contract, decisions, events, permissions, and providers.">
+  <meta name="color-scheme" content="light dark">
+  <meta property="og:title" content="Provider interfaces · RareFinds Docs">
+  <meta property="og:description" content="RareFinds Phase 0 engineering documentation.">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="topbar">
+    <button class="menu-button" type="button" aria-expanded="false" aria-controls="sidebar" aria-label="Toggle documentation navigation">
+      <span></span><span></span><span></span>
+    </button>
+    <a class="brand" href="index.html">
+      <span class="brand-mark" aria-hidden="true">RF</span>
+      <span class="brand-name">RareFinds</span>
+      <span class="brand-tag">docs</span>
+    </a>
+    <div class="top-actions">
+      <span class="phase-chip">Phase 0</span>
+      
+    </div>
+  </header>
+
+  <div class="backdrop" hidden></div>
+
+  <div class="shell">
+    <aside class="sidebar" id="sidebar">
+      <nav aria-label="Documentation">
+        <div class="nav-group"><p class="nav-title">Start</p><ul><li><a href="index.html">Overview</a></li>
+          <li><a href="changelog.html">Changelog</a></li></ul></div>
+        <div class="nav-group"><p class="nav-title">Contracts</p><ul><li><a href="architecture.html">Architecture</a></li>
+          <li><a href="features.html">Features</a></li>
+          <li><a href="decisions.html">Decisions</a></li>
+          <li><a href="events.html">Events</a></li>
+          <li><a href="permissions.html">Permissions</a></li>
+          <li><a href="providers.html" aria-current="page">Providers</a></li></ul></div>
+      </nav>
+      <p class="sidebar-note">Read-only engineering docs. No storefront, API, or payments are running.</p>
+    </aside>
+
+    <main id="content">
+      <div class="notice" role="note">
+        <strong>Phase 0 — documentation only.</strong>
+        The platform is not deployed here. GitHub Pages serves static HTML; the storefront, API, Postgres, and workers will run on the VPS described in the architecture.
+      </div>
+      <article class="prose">
+<h1 id="provider-interfaces">Provider interfaces</h1>
+<p>Every third-party dependency sits behind a narrow interface with a deterministic
+mock. Application code never imports a vendor SDK directly. The adapter is the
+only file that knows the vendor's field names and signatures.</p>
+<p>Rules:</p>
+<ul>
+<li>Interfaces use domain types (integer minor units, ISO timestamps, E.164 phones).</li>
+<li>Calls have a timeout (default 10s) and bounded retries (2) only when the
+operation is idempotent. Webhooks are acknowledged fast and processed in a job.</li>
+<li>Every request carries an <code>idempotencyKey</code> where the vendor supports it, and a
+local <code>provider_events</code> / delivery row regardless.</li>
+<li>Adapters translate vendor errors into <code>ProviderError</code> with a stable
+<code>code</code>, <code>retryable</code>, and <code>safeMessage</code> (never leak secrets or raw payloads to
+the customer).</li>
+<li>Mocks are selected by env (<code>PAYMENT_PROVIDER=mock</code>, etc.) and are used in unit
+tests and local dev. Contract tests run the same suite against mock and, when
+credentials are present, against the sandbox.</li>
+<li>No raw card data. Razorpay Standard Checkout renders the payment UI; our server
+only creates orders, verifies signatures, and consumes webhooks.</li>
+</ul>
+<h2 id="selected-and-candidate-providers">Selected and candidate providers</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Capability</th>
+<th>Interface</th>
+<th>Now</th>
+<th>Production target</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Payments</td>
+<td><code>PaymentProvider</code></td>
+<td>Mock + Razorpay sandbox</td>
+<td>Razorpay Standard Checkout (UPI/cards/netbanking/wallet)</td>
+<td>Adapter built in Phase 1; no official Medusa dependency</td>
+</tr>
+<tr>
+<td>COD</td>
+<td>none (order/payment method)</td>
+<td>Internal</td>
+<td>Same</td>
+<td>Implemented as <code>payments.method = cod</code>, not a gateway</td>
+</tr>
+<tr>
+<td>Shipping</td>
+<td><code>ShippingProvider</code></td>
+<td>Stub</td>
+<td>Shiprocket <strong>or</strong> Delhivery, decided after account review</td>
+<td>Stub in Phase 1; live adapter Phase 2</td>
+</tr>
+<tr>
+<td>Email</td>
+<td><code>EmailProvider</code></td>
+<td>Console</td>
+<td>Resend (SES adapter optional)</td>
+<td>Phase 1</td>
+</tr>
+<tr>
+<td>SMS</td>
+<td><code>MessagingProvider</code></td>
+<td>Console</td>
+<td>MSG91 (DLT-registered templates)</td>
+<td>Phase 1 interface; live when DLT is ready</td>
+</tr>
+<tr>
+<td>WhatsApp</td>
+<td><code>MessagingProvider</code></td>
+<td>Console</td>
+<td>Meta WhatsApp Cloud API</td>
+<td>Phase 2 interface; live when approved</td>
+</tr>
+<tr>
+<td>Object storage</td>
+<td><code>ObjectStorage</code></td>
+<td>MinIO</td>
+<td>Cloudflare R2</td>
+<td>Phase 1</td>
+</tr>
+<tr>
+<td>Barcode lookup</td>
+<td><code>BarcodeLookupProvider</code></td>
+<td>Stub + manual entry</td>
+<td>Candidate: UPCitemdb or similar</td>
+<td><strong>Not selected.</strong> India coverage and cost unverified; manual entry always available</td>
+</tr>
+<tr>
+<td>AI</td>
+<td><code>AiProvider</code></td>
+<td>Mock</td>
+<td>OpenAI or equivalent, model chosen per feature</td>
+<td>Phase 5</td>
+</tr>
+<tr>
+<td>Search</td>
+<td><code>SearchProvider</code></td>
+<td>Postgres FTS + pg_trgm</td>
+<td>Same until scale demands otherwise</td>
+<td>Phase 1</td>
+</tr>
+<tr>
+<td>PDF/labels</td>
+<td><code>DocumentRenderer</code></td>
+<td>Internal</td>
+<td><code>@react-pdf/renderer</code>, <code>qrcode</code>, <code>bwip-js</code></td>
+<td>Phase 1</td>
+</tr>
+<tr>
+<td>Images</td>
+<td><code>ImageProcessor</code></td>
+<td>Internal</td>
+<td><code>sharp</code> in worker</td>
+<td>Phase 1</td>
+</tr>
+<tr>
+<td>Error tracking</td>
+<td><code>ErrorReporter</code></td>
+<td>Console</td>
+<td>Sentry-compatible DSN</td>
+<td>Phase 1 hooks, Phase 6 integration</td>
+</tr>
+</tbody>
+</table></div>
+<p>Notes:</p>
+<ul>
+<li><code>@sgftech/payment-razorpay</code> and <code>medusa-plugin-razorpay-v2</code> exist but are
+community packages with documented untested capture/refund paths. We are not
+using Medusa, so a direct Razorpay adapter is simpler and fully owned.</li>
+<li>Shipping rates are computed internally from zones/weights/prices; the carrier
+adapter is used for shipment creation, labels, tracking, and optional live
+rate quotes. The store must work with a stub provider from day one.</li>
+</ul>
+<h2 id="payments">Payments</h2>
+<pre><code class="language-ts">export type CurrencyCode = string; // ISO 4217, 'INR' at launch
+
+export interface PaymentCustomer {
+  id?: string;
+  name: string;
+  email: string;
+  phone: string; // E.164
+}
+
+export interface CreatePaymentIntentInput {
+  orderId: string;
+  orderNumber: string;
+  amountMinor: bigint;
+  currency: CurrencyCode;
+  customer: PaymentCustomer;
+  method: &quot;upi&quot; | &quot;card&quot; | &quot;netbanking&quot; | &quot;wallet&quot;;
+  idempotencyKey: string;
+  notes?: Record&lt;string, string&gt;;
+}
+
+export interface PaymentIntent {
+  providerOrderId: string;
+  publicKey: string;
+  amountMinor: bigint;
+  currency: CurrencyCode;
+  expiresAt?: Date;
+}
+
+export type PaymentState =
+  | &quot;created&quot;
+  | &quot;authorized&quot;
+  | &quot;captured&quot;
+  | &quot;failed&quot;
+  | &quot;cancelled&quot;;
+
+export interface PaymentSnapshot {
+  providerPaymentId: string;
+  providerOrderId?: string;
+  state: PaymentState;
+  amountMinor: bigint;
+  currency: CurrencyCode;
+  method: string;
+  failureCode?: string;
+  failureReason?: string;
+}
+
+export interface RefundInput {
+  providerPaymentId: string;
+  amountMinor: bigint;
+  currency: CurrencyCode;
+  idempotencyKey: string;
+  reason?: string;
+  notes?: Record&lt;string, string&gt;;
+}
+
+export interface RefundSnapshot {
+  providerRefundId: string;
+  state: &quot;pending&quot; | &quot;processed&quot; | &quot;failed&quot;;
+  amountMinor: bigint;
+  processedAt?: Date;
+}
+
+export interface WebhookRequest {
+  rawBody: Buffer; // exact bytes, before JSON parsing
+  headers: Record&lt;string, string | undefined&gt;;
+}
+
+export type NormalizedPaymentEventType =
+  | &quot;authorized&quot;
+  | &quot;captured&quot;
+  | &quot;failed&quot;
+  | &quot;refunded&quot;
+  | &quot;unknown&quot;;
+
+export interface NormalizedPaymentEvent {
+  providerEventId: string;
+  type: NormalizedPaymentEventType;
+  providerPaymentId?: string;
+  providerOrderId?: string;
+  amountMinor?: bigint;
+  currency?: CurrencyCode;
+  occurredAt: Date;
+  raw: unknown; // stored encrypted-at-rest only if it contains PII
+}
+
+export interface PaymentProvider {
+  readonly id: string;
+  createIntent(input: CreatePaymentIntentInput): Promise&lt;PaymentIntent&gt;;
+  fetchPayment(providerPaymentId: string): Promise&lt;PaymentSnapshot&gt;;
+  capture?(
+    providerPaymentId: string,
+    amountMinor: bigint,
+    idempotencyKey: string,
+  ): Promise&lt;PaymentSnapshot&gt;;
+  refund(input: RefundInput): Promise&lt;RefundSnapshot&gt;;
+  /** Verifies the signature over rawBody and returns a normalized event. */
+  verifyAndParseWebhook(request: WebhookRequest): Promise&lt;NormalizedPaymentEvent&gt;;
+  /** Razorpay client callback: HMAC(order_id|payment_id, key_secret). */
+  verifyCheckoutSignature?(input: {
+    providerOrderId: string;
+    providerPaymentId: string;
+    signature: string;
+  }): boolean;
+}
+</code></pre>
+<p>COD does not implement this interface. <code>payments.method = &quot;cod&quot;</code> creates a local
+payment row in <code>pending</code>; it becomes <code>captured</code> on delivery/collection with the
+collecting staff member in the audit trail.</p>
+<h2 id="shipping">Shipping</h2>
+<pre><code class="language-ts">export interface ShippingAddress {
+  name: string;
+  phone: string;
+  line1: string;
+  line2?: string;
+  city: string;
+  stateCode: string; // GST state code, e.g. 'KA'
+  pincode: string;
+  countryCode: &quot;IN&quot;;
+}
+
+export interface ShippingQuoteInput {
+  destination: ShippingAddress;
+  items: Array&lt;{
+    variantId: string;
+    quantity: number;
+    weightGrams: number;
+    priceMinor: bigint;
+  }&gt;;
+  subtotalMinor: bigint;
+  cod: boolean;
+}
+
+export interface ShippingQuote {
+  providerRateId: string;
+  carrier: string;
+  serviceName: string;
+  amountMinor: bigint;
+  etaDaysMin: number;
+  etaDaysMax: number;
+  codAvailable: boolean;
+  codFeeMinor?: bigint;
+}
+
+export interface CreateShipmentInput {
+  orderId: string;
+  orderNumber: string;
+  destination: ShippingAddress;
+  items: Array&lt;{ sku: string; quantity: number; priceMinor: bigint }&gt;;
+  weightGrams: number;
+  codAmountMinor?: bigint;
+  idempotencyKey: string;
+}
+
+export interface ShipmentSnapshot {
+  providerShipmentId: string;
+  awb: string;
+  carrier: string;
+  labelUrl?: string;
+  trackingUrl?: string;
+}
+
+export type TrackingState =
+  | &quot;created&quot;
+  | &quot;picked_up&quot;
+  | &quot;in_transit&quot;
+  | &quot;out_for_delivery&quot;
+  | &quot;delivered&quot;
+  | &quot;rto_in_transit&quot;
+  | &quot;rto_delivered&quot;
+  | &quot;exception&quot;;
+
+export interface TrackingUpdate {
+  awb: string;
+  state: TrackingState;
+  occurredAt: Date;
+  location?: string;
+  description?: string;
+}
+
+export interface ShippingProvider {
+  readonly id: string;
+  quote(input: ShippingQuoteInput): Promise&lt;ShippingQuote[]&gt;;
+  createShipment(input: CreateShipmentInput): Promise&lt;ShipmentSnapshot&gt;;
+  cancelShipment(providerShipmentId: string): Promise&lt;void&gt;;
+  track(awb: string): Promise&lt;TrackingUpdate[]&gt;;
+  verifyAndParseWebhook(request: WebhookRequest): Promise&lt;TrackingUpdate[]&gt;;
+}
+</code></pre>
+<h2 id="email-and-messaging">Email and messaging</h2>
+<pre><code class="language-ts">export interface EmailAttachment {
+  filename: string;
+  content: Buffer;
+  contentType: string;
+}
+
+export interface EmailMessage {
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+  from?: string;
+  replyTo?: string;
+  attachments?: EmailAttachment[];
+  tags?: Record&lt;string, string&gt;;
+}
+
+export interface SendResult {
+  providerMessageId?: string;
+  state: &quot;sent&quot; | &quot;queued&quot; | &quot;failed&quot;;
+  errorCode?: string;
+  errorMessage?: string;
+}
+
+export interface EmailProvider {
+  readonly id: string;
+  send(message: EmailMessage, options: { idempotencyKey: string }): Promise&lt;SendResult&gt;;
+}
+
+export type MessagingChannel = &quot;sms&quot; | &quot;whatsapp&quot;;
+
+export interface MessagingMessage {
+  to: string; // E.164
+  templateKey: string; // our key, mapped to DLT/WhatsApp-approved template id
+  variables: Record&lt;string, string&gt;;
+  mediaUrl?: string;
+}
+
+export interface MessagingProvider {
+  readonly id: string;
+  readonly channel: MessagingChannel;
+  send(message: MessagingMessage, options: { idempotencyKey: string }): Promise&lt;SendResult&gt;;
+}
+</code></pre>
+<p>Templates are stored in <code>notification_templates</code> and rendered locally. Providers
+only receive an approved template id plus variables. SMS delivery in India
+requires DLT registration; until it exists, the console provider is used and the
+UI shows &quot;SMS disabled&quot;.</p>
+<h2 id="object-storage">Object storage</h2>
+<pre><code class="language-ts">export interface PutObjectOptions {
+  contentType: string;
+  cacheControl?: string;
+  metadata?: Record&lt;string, string&gt;;
+}
+
+export interface SignedUpload {
+  url: string;
+  method: &quot;PUT&quot;;
+  headers: Record&lt;string, string&gt;;
+  expiresAt: Date;
+}
+
+export interface ObjectStorage {
+  readonly id: string;
+  putObject(key: string, body: Buffer | Uint8Array, options: PutObjectOptions): Promise&lt;{ key: string; etag: string }&gt;;
+  getSignedDownloadUrl(key: string, ttlSeconds: number): Promise&lt;string&gt;;
+  createSignedUpload(key: string, options: PutObjectOptions &amp; { maxBytes: number }): Promise&lt;SignedUpload&gt;;
+  deleteObject(key: string): Promise&lt;void&gt;;
+  exists(key: string): Promise&lt;boolean&gt;;
+}
+</code></pre>
+<p>Keys are content-addressed or immutable (<code>products/&lt;productId&gt;/&lt;sha256&gt;.&lt;ext&gt;</code>)
+so CDN caching is safe. Uploads go browser -&gt; storage via a short-lived signed
+URL; the API validates ownership and the worker re-encodes images with <code>sharp</code>.</p>
+<h2 id="barcode-lookup">Barcode lookup</h2>
+<pre><code class="language-ts">export interface BarcodeProduct {
+  barcode: string;
+  title: string;
+  brand?: string;
+  description?: string;
+  category?: string;
+  attributes?: Record&lt;string, string&gt;;
+  imageUrls?: string[];
+  source: string;
+  fetchedAt: Date;
+}
+
+export interface BarcodeLookupProvider {
+  readonly id: string;
+  /** Returns null when the code is valid but unknown. Throws ProviderError on outage. */
+  lookup(barcode: string): Promise&lt;BarcodeProduct | null&gt;;
+}
+</code></pre>
+<p>Lookups are cached in <code>barcode_lookups</code> by barcode + provider. A failed or unknown
+lookup never blocks product creation; the form starts blank and asks only for
+cost price, selling price, and quantity. The provider is not selected yet.</p>
+<h2 id="ai">AI</h2>
+<pre><code class="language-ts">export interface ListingDraft {
+  title: string;
+  descriptionHtml: string;
+  categorySuggestion?: string;
+  attributes: Record&lt;string, string&gt;;
+  seoTags: string[];
+}
+
+export interface AiProvider {
+  readonly id: string;
+  capabilities(): { vision: boolean; text: boolean; embeddings: boolean; backgroundRemoval: boolean };
+  generateListing(input: {
+    imageUrls: string[];
+    hints?: { category?: string; brand?: string; language?: &quot;en&quot; };
+    promptVersion: string;
+  }): Promise&lt;ListingDraft&gt;;
+  generateText(input: {
+    system: string;
+    user: string;
+    maxOutputTokens: number;
+    promptVersion: string;
+  }): Promise&lt;{ text: string; inputTokens: number; outputTokens: number }&gt;;
+  embed(input: { texts: string[]; model: string }): Promise&lt;number[][]&gt;;
+  removeBackground?(input: { imageUrl: string }): Promise&lt;{ url: string }&gt;;
+}
+</code></pre>
+<p>All AI calls are server-side, cached by input hash, capped per feature per day,
+and write to <code>ai_generations</code>. Nothing generated is published without an explicit
+admin action (<code>ai:review</code>).</p>
+<h2 id="provider-tests">Provider tests</h2>
+<p>Every adapter must pass the same contract suite:</p>
+<ol>
+<li>Happy path maps all fields correctly.</li>
+<li>Timeout and 5xx produce a retryable <code>ProviderError</code>.</li>
+<li>4xx validation errors are non-retryable and do not leak vendor payloads.</li>
+<li>Idempotency: repeated call with the same key produces one effect.</li>
+<li>Webhook: valid signature accepted; tampered body rejected; duplicate event id
+returns the same normalized event; amounts are parsed as minor units exactly.</li>
+<li>Mock and live adapter satisfy the same TypeScript interface and fixtures.</li>
+</ol>
+
+      </article>
+      <footer class="page-footer">
+        <p>RareFinds · Phase 0 · Generated from the private source repository on 2026-12-08.</p>
+        <p><a href="https://acharyanandusaji.github.io/RareFinds-docs/">Documentation home</a></p>
+      </footer>
+    </main>
+
+    <nav class="page-toc" aria-label="On this page">
+      <p class="toc-title">On this page</p><ul><li class="toc-h2"><a href="#selected-and-candidate-providers">Selected and candidate providers</a></li><li class="toc-h2"><a href="#payments">Payments</a></li><li class="toc-h2"><a href="#shipping">Shipping</a></li><li class="toc-h2"><a href="#email-and-messaging">Email and messaging</a></li><li class="toc-h2"><a href="#object-storage">Object storage</a></li><li class="toc-h2"><a href="#barcode-lookup">Barcode lookup</a></li><li class="toc-h2"><a href="#ai">AI</a></li><li class="toc-h2"><a href="#provider-tests">Provider tests</a></li></ul>
+    </nav>
+  </div>
+
+  <script src="assets/app.js" defer></script>
+  <script type="module">
+    const dark = window.matchMedia("(prefers-color-scheme: dark)");
+    try {
+      const { default: mermaid } = await import("https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs");
+      mermaid.initialize({
+        startOnLoad: false,
+        securityLevel: "strict",
+        theme: dark.matches ? "dark" : "default",
+        fontFamily: "ui-sans-serif, system-ui, sans-serif",
+      });
+      for (const node of document.querySelectorAll(".mermaid")) {
+        try {
+          await mermaid.run({ nodes: [node] });
+        } catch (error) {
+          node.setAttribute("data-mermaid-error", String(error?.message || error));
+          console.warn("Mermaid diagram failed; source text kept.", error);
+        }
+      }
+    } catch (error) {
+      console.warn("Mermaid failed to load; diagrams remain as source text.", error);
+    }
+  </script>
+</body>
+</html>
